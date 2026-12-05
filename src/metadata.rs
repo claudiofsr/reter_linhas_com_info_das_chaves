@@ -112,172 +112,175 @@ pub static COLUNAS_EFD: LazyLock<HashMap<&'static str, &'static str>> = LazyLock
     ])
 });
 
-// Mapeamento estático para colunas DOC
-pub static COLUNAS_DOC: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    HashMap::from([
-        (
-            "cnpj_contribuinte",
-            "CNPJ do Contribuinte : NF Item (Todos)",
-        ),
-        (
-            "nome_contribuinte",
-            "Nome do Contribuinte : NF Item (Todos)",
-        ),
-        ("entrada_ou_saida", "Entrada/Saída : NF (Todos)"),
-        ("cnpj_participante", "CPF/CNPJ do Participante : NF (Todos)"),
-        ("nome_participante", "Nome do Participante : NF (Todos)"),
-        ("codigo_crt", "CRT : NF (Todos)"),
-        ("observacoes", "Observações : NF (Todos)"),
-        (
-            "cnpj_do_remetente_ind01",
-            "CTe - Remetente das mercadorias transportadas: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "cnpj_do_remetente_ind02",
-            "CTe - Remetente das mercadorias transportadas: CNPJ/CPF de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "remetente_nome",
-            "CTe - Remetente das mercadorias transportadas: Nome de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "remetente_municipio",
-            "CTe - Remetente das mercadorias transportadas: Município de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "papel_tomador_ind01",
-            "Descrição CTe - Indicador do 'papel' do tomador do serviço de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "papel_tomador_ind02",
-            "Descrição CTe - Indicador do 'papel' do tomador do serviço de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "cnpj_do_tomador_ind01",
-            "CTe - Outro tipo de Tomador: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "cnpj_do_tomador_ind02",
-            "CTe - Outro tipo de Tomador: CNPJ/CPF de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "inicio_estado",
-            "CTe - UF do início da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "inicio_munici",
-            "CTe - Nome do Município do início da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "final_estado",
-            "CTe - UF do término da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "final_munici",
-            "CTe - Nome do Município do término da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "info_destinatario_cnpj",
-            "CTe - Informações do Destinatário do CT-e: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "info_destinatario_nome",
-            "CTe - Informações do Destinatário do CT-e: Nome de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "local_entrega",
-            "CTe - Local de Entrega constante na Nota Fiscal: Nome de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
-        ),
-        (
-            "descricao_nat_oper",
-            "Descrição da Natureza da Operação : NF Item (Todos)",
-        ),
-        ("nota_cancelada", "Cancelada : NF (Todos)"),
-        (
-            "registro_de_origem",
-            "Registro de Origem do Item : NF Item (Todos)",
-        ),
-        (
-            "natureza_bc",
-            "Natureza da Base de Cálculo do Crédito Descrição : NF Item (Todos)",
-        ),
-        ("modelo_descricao", "Modelo - Descrição : NF Item (Todos)"),
-        ("num_doc_fiscal", "Número da Nota : NF Item (Todos)"),
-        (
-            "chave44_digitos",
-            "Chave da Nota Fiscal Eletrônica : NF Item (Todos)",
-        ),
-        (
-            "chave_de_acesso",
-            "Inf. NFe - Chave de acesso da NF-e : ConhecimentoInformacaoNFe",
-        ),
-        (
-            "observacoes_gerais",
-            "CTe - Observações Gerais de Conhecimento : ConhecimentoInformacaoNFe",
-        ),
-        ("dia_emissao_nota", "Dia da Emissão : NF Item (Todos)"),
-        ("num_di", "Número da DI : NF Item (Todos)"),
-        ("num_item", "Número do Item : NF Item (Todos)"),
-        ("codigo_cfop", "Código CFOP : NF Item (Todos)"),
-        ("descricao_cfop", "Descrição CFOP : NF Item (Todos)"),
-        (
-            "descricao_da_mercadoria",
-            "Descrição da Mercadoria/Serviço : NF Item (Todos)",
-        ),
-        ("codigo_ncm", "Código NCM : NF Item (Todos)"),
-        ("descricao_ncm", "Descrição NCM : NF Item (Todos)"),
-        (
-            "aliquota_cofins",
-            "COFINS: Alíquota ad valorem - Atributo : NF Item (Todos)",
-        ),
-        (
-            "aliquota_pis",
-            "PIS: Alíquota ad valorem - Atributo : NF Item (Todos)",
-        ),
-        ("cst_cofins_descr", "CST COFINS Descrição : NF Item (Todos)"),
-        ("cst_pis_descr", "CST PIS Descrição : NF Item (Todos)"),
-        ("valor_total", "Valor Total : NF (Todos) SOMA"),
-        (
-            "valor_proporcional",
-            "Valor da Nota Proporcional : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_descontos",
-            "Valor dos Descontos : NF Item (Todos) SOMA",
-        ),
-        ("valor_seguro", "Valor Seguro : NF (Todos) SOMA"),
-        (
-            "valor_tributo_cofins",
-            "COFINS: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_tributo_pis",
-            "PIS: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_tributo_ipi",
-            "IPI: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_bc_iss",
-            "ISS: Base de Cálculo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_tributo_iss",
-            "ISS: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-        ("aliquota_icms", "ICMS: Alíquota : NF Item (Todos) NOISE OR"),
-        (
-            "valor_bc_icms",
-            "ICMS: Base de Cálculo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_icms",
-            "ICMS: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-        (
-            "valor_icms_sub",
-            "ICMS por Substituição: Valor do Tributo : NF Item (Todos) SOMA",
-        ),
-    ])
-});
+// Mapeamento estático ordenado para colunas DOC (preserva a ordem exata esperada no CSV)
+pub const COLUNAS_DOC: &[(&str, &str)] = &[
+    (
+        "cnpj_contribuinte",
+        "CNPJ do Contribuinte : NF Item (Todos)",
+    ),
+    (
+        "nome_contribuinte",
+        "Nome do Contribuinte : NF Item (Todos)",
+    ),
+    ("entrada_ou_saida", "Entrada/Saída : NF (Todos)"),
+    ("cnpj_participante", "CPF/CNPJ do Participante : NF (Todos)"),
+    ("nome_participante", "Nome do Participante : NF (Todos)"),
+    ("codigo_crt", "CRT : NF (Todos)"),
+    ("observacoes", "Observações : NF (Todos)"),
+    (
+        "cnpj_do_remetente_ind01",
+        "CTe - Remetente das mercadorias transportadas: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "cnpj_do_remetente_ind02",
+        "CTe - Remetente das mercadorias transportadas: CNPJ/CPF de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "remetente_nome",
+        "CTe - Remetente das mercadorias transportadas: Nome de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "remetente_municipio",
+        "CTe - Remetente das mercadorias transportadas: Município de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "papel_tomador_ind01",
+        "Descrição CTe - Indicador do 'papel' do tomador do serviço de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "papel_tomador_ind02",
+        "Descrição CTe - Indicador do 'papel' do tomador do serviço de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "cnpj_do_tomador_ind01",
+        "CTe - Outro tipo de Tomador: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "cnpj_do_tomador_ind02",
+        "CTe - Outro tipo de Tomador: CNPJ/CPF de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "inicio_estado",
+        "CTe - UF do início da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "inicio_munici",
+        "CTe - Nome do Município do início da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "final_estado",
+        "CTe - UF do término da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "final_munici",
+        "CTe - Nome do Município do término da prestação de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "info_destinatario_cnpj",
+        "CTe - Informações do Destinatário do CT-e: CNPJ/CPF de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "info_destinatario_nome",
+        "CTe - Informações do Destinatário do CT-e: Nome de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "local_entrega",
+        "CTe - Local de Entrega constante na Nota Fiscal: Nome de Conhecimento : ConhecimentoValoresPrestacaoServico-Componentes",
+    ),
+    (
+        "descricao_nat_oper",
+        "Descrição da Natureza da Operação : NF Item (Todos)",
+    ),
+    ("nota_cancelada", "Cancelada : NF (Todos)"),
+    (
+        "registro_de_origem",
+        "Registro de Origem do Item : NF Item (Todos)",
+    ),
+    (
+        "natureza_bc",
+        "Natureza da Base de Cálculo do Crédito Descrição : NF Item (Todos)",
+    ),
+    ("modelo_descricao", "Modelo - Descrição : NF Item (Todos)"),
+    ("num_doc_fiscal", "Número da Nota : NF Item (Todos)"),
+    (
+        "chave44_digitos",
+        "Chave da Nota Fiscal Eletrônica : NF Item (Todos)",
+    ),
+    (
+        "chave_de_acesso",
+        "Inf. NFe - Chave de acesso da NF-e : ConhecimentoInformacaoNFe",
+    ),
+    (
+        "observacoes_gerais",
+        "CTe - Observações Gerais de Conhecimento : ConhecimentoInformacaoNFe",
+    ),
+    ("dia_emissao_nota", "Dia da Emissão : NF Item (Todos)"),
+    ("num_di", "Número da DI : NF Item (Todos)"),
+    ("num_item", "Número do Item : NF Item (Todos)"),
+    ("codigo_cfop", "Código CFOP : NF Item (Todos)"),
+    ("descricao_cfop", "Descrição CFOP : NF Item (Todos)"),
+    (
+        "descricao_da_mercadoria",
+        "Descrição da Mercadoria/Serviço : NF Item (Todos)",
+    ),
+    ("codigo_ncm", "Código NCM : NF Item (Todos)"),
+    ("descricao_ncm", "Descrição NCM : NF Item (Todos)"),
+    (
+        "aliquota_cofins",
+        "COFINS: Alíquota ad valorem - Atributo : NF Item (Todos)",
+    ),
+    (
+        "aliquota_pis",
+        "PIS: Alíquota ad valorem - Atributo : NF Item (Todos)",
+    ),
+    ("cst_cofins_descr", "CST COFINS Descrição : NF Item (Todos)"),
+    ("cst_pis_descr", "CST PIS Descrição : NF Item (Todos)"),
+    ("valor_total", "Valor Total : NF (Todos) SOMA"),
+    (
+        "valor_proporcional",
+        "Valor da Nota Proporcional : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_descontos",
+        "Valor dos Descontos : NF Item (Todos) SOMA",
+    ),
+    ("valor_seguro", "Valor Seguro : NF (Todos) SOMA"),
+    (
+        "valor_tributo_cofins",
+        "COFINS: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_tributo_pis",
+        "PIS: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_tributo_ipi",
+        "IPI: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_bc_iss",
+        "ISS: Base de Cálculo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_tributo_iss",
+        "ISS: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+    ("aliquota_icms", "ICMS: Alíquota : NF Item (Todos) NOISE OR"),
+    (
+        "valor_bc_icms",
+        "ICMS: Base de Cálculo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_icms",
+        "ICMS: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+    (
+        "valor_icms_sub",
+        "ICMS por Substituição: Valor do Tributo : NF Item (Todos) SOMA",
+    ),
+];
+
+/// Busca o nome da coluna de documento fiscal pela chave interna.
+pub fn coluna_doc(colunas: &[(&'static str, &'static str)], chave: &str) -> Option<&'static str> {
+    colunas.iter().find(|&&(k, _)| k == chave).map(|&(_, v)| v)
+}

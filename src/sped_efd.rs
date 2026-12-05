@@ -9,8 +9,8 @@ use std::{
 };
 
 use crate::{
-    Config, RE_CHAVE_WORD, RE_MULTISPACE, SpedError, SpedResult, get_modelo_documentos_fiscais,
-    validar_chave_acesso,
+    COLUNAS_DOC, Config, RE_CHAVE_WORD, RE_MULTISPACE, SpedError, SpedResult, coluna_doc,
+    get_modelo_documentos_fiscais, validar_chave_acesso,
 };
 
 /// Limpar a tela.
@@ -240,13 +240,13 @@ where
 
 pub fn get_efd_info(config: &Config) -> SpedResult<HashSet<String>> {
     let mut rdr = build_csv_reader(&config.efd_path, b'|')?;
-    let column_names: Vec<&str> = rdr.headers()?.iter().collect();
+    let headers = rdr.headers()?.clone();
 
     verificar_existencia_de_colunas_essenciais(
-        &column_names,
+        &headers,
         TipoDeArquivo::EFDContrib,
         config,
-        config.efd_path.clone(),
+        &config.efd_path,
     )?;
 
     let target_col_name = config
@@ -254,9 +254,9 @@ pub fn get_efd_info(config: &Config) -> SpedResult<HashSet<String>> {
         .get("chave_documento")
         .ok_or_else(|| SpedError::Config("Configuração 'chave_documento' ausente".into()))?;
 
-    let idx_chave = column_names
+    let idx_chave = headers
         .iter()
-        .position(|col| col == target_col_name)
+        .position(|col| col == *target_col_name)
         .ok_or_else(|| SpedError::MissingEssentialColumn {
             arquivo: config.efd_path.clone(),
             coluna: target_col_name.to_string(),
@@ -300,55 +300,112 @@ pub enum TipoDeArquivo {
     DocFiscais,
 }
 
-pub fn verificar_existencia_de_colunas_essenciais(
-    column_names: &[&str],
-    tipo: TipoDeArquivo,
-    config: &Config,
-    input_file: PathBuf,
-) -> SpedResult<()> {
-    // 1. Validar nomes em branco (Estilo Funcional)
-    if column_names.iter().any(|name| name.trim().is_empty()) {
-        return Err(SpedError::EmptyColumnName {
-            arquivo: input_file,
+fn validar_cabecalho_basico<'a>(
+    headers: &'a csv::StringRecord,
+    path: &Path,
+) -> SpedResult<HashSet<&'a str>> {
+    if headers.is_empty() {
+        return Err(SpedError::InvalidHeader {
+            arquivo: path.to_path_buf(),
+            detalhe: "Arquivo CSV vazio ou sem cabeçalho.".to_string(),
         });
     }
 
-    // 2. Validar nomes repetidos
-    let mut vista = HashSet::with_capacity(column_names.len());
-
-    for name in column_names {
-        if !vista.insert(name) {
-            return Err(SpedError::DuplicateColumnName {
-                arquivo: input_file,
-                coluna: name.to_string(),
+    let mut vistas = HashSet::with_capacity(headers.len());
+    for col in headers {
+        if col.trim().is_empty() {
+            return Err(SpedError::InvalidHeader {
+                arquivo: path.to_path_buf(),
+                detalhe: "Cabeçalho contém coluna com nome em branco.".to_string(),
+            });
+        }
+        if !vistas.insert(col) {
+            return Err(SpedError::InvalidHeader {
+                arquivo: path.to_path_buf(),
+                detalhe: format!("Cabeçalho contém coluna duplicada: '{col}'."),
             });
         }
     }
 
-    // 3. Determinar quais colunas são essenciais para este tipo de arquivo
-    let colunas_essenciais = match tipo {
-        TipoDeArquivo::EFDContrib => config.colunas_efd.values(),
-        TipoDeArquivo::DocFiscais => config.colunas_doc.values(),
-    };
+    Ok(vistas)
+}
 
-    // 4. Validar se todas as colunas essenciais estão presentes (Estilo Funcional)
-    // find() retorna a primeira coluna que NÃO está contida no cabeçalho
-    if let Some(ausente) = colunas_essenciais
-        .into_iter()
-        .find(|&essencial| !column_names.contains(essencial))
-    {
-        return Err(SpedError::MissingEssentialColumn {
-            arquivo: input_file,
-            coluna: ausente.to_string(),
-            tipo,
+/// Verifica se o cabeçalho do CSV de documentos fiscais possui exatamente as mesmas colunas
+/// e na mesma ordem definida em `COLUNAS_DOC`.
+pub fn validar_colunas_csv(headers: &csv::StringRecord, path: &Path) -> SpedResult<()> {
+    let vistas = validar_cabecalho_basico(headers, path)?;
+
+    let esperadas_set: HashSet<&str> = COLUNAS_DOC.iter().map(|&(_, nome)| nome).collect();
+    let ausentes: Vec<&str> = COLUNAS_DOC
+        .iter()
+        .map(|&(_, nome)| nome)
+        .filter(|c| !vistas.contains(c))
+        .collect();
+    let extras: Vec<&str> = headers
+        .iter()
+        .filter(|c| !esperadas_set.contains(c))
+        .collect();
+
+    if !ausentes.is_empty() || !extras.is_empty() || headers.len() != COLUNAS_DOC.len() {
+        return Err(SpedError::InvalidHeader {
+            arquivo: path.to_path_buf(),
+            detalhe: format!(
+                "Esperado: {} colunas, Encontrado: {} colunas. Ausentes: {:?}. Inesperadas: {:?}.",
+                COLUNAS_DOC.len(),
+                headers.len(),
+                ausentes,
+                extras
+            ),
         });
     }
 
-    // 4. Print informativo (Verbose)
+    for (i, (encontrada, &(_, esperada))) in headers.iter().zip(COLUNAS_DOC.iter()).enumerate() {
+        if encontrada != esperada {
+            return Err(SpedError::InvalidHeader {
+                arquivo: path.to_path_buf(),
+                detalhe: format!(
+                    "Ordem das colunas diverge na posição {} (1-based): esperado '{}', encontrado '{}'.",
+                    i + 1,
+                    esperada,
+                    encontrada
+                ),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+pub fn verificar_existencia_de_colunas_essenciais(
+    headers: &csv::StringRecord,
+    tipo: TipoDeArquivo,
+    config: &Config,
+    input_file: &Path,
+) -> SpedResult<()> {
+    match tipo {
+        TipoDeArquivo::EFDContrib => {
+            let vistas = validar_cabecalho_basico(headers, input_file)?;
+            if let Some(&ausente) = config
+                .colunas_efd
+                .values()
+                .find(|&&essencial| !vistas.contains(essencial))
+            {
+                return Err(SpedError::MissingEssentialColumn {
+                    arquivo: input_file.to_path_buf(),
+                    coluna: ausente.to_string(),
+                    tipo,
+                });
+            }
+        }
+        TipoDeArquivo::DocFiscais => {
+            validar_colunas_csv(headers, input_file)?;
+        }
+    }
+
     if config.verbose {
         println!("\nArquivo validado: <{}>", input_file.display());
         println!("Tipo: {:?}", tipo);
-        for (i, name) in column_names.iter().enumerate() {
+        for (i, name) in headers.iter().enumerate() {
             println!("  coluna [{:02}]: '{}'", i + 1, name);
         }
         println!();
@@ -399,29 +456,19 @@ fn process_single_csv(
 ) -> SpedResult<(HashSet<String>, usize)> {
     let delimiter = b';';
     let mut rdr = build_csv_reader(&path, delimiter)?;
+    let headers = rdr.headers()?.clone();
 
-    let column_names: Vec<&str> = rdr.headers()?.iter().collect();
+    verificar_existencia_de_colunas_essenciais(&headers, TipoDeArquivo::DocFiscais, config, &path)?;
 
-    verificar_existencia_de_colunas_essenciais(
-        &column_names,
-        TipoDeArquivo::DocFiscais,
-        config,
-        path.clone(),
-    )?;
-
-    let col1_name = config
-        .colunas_doc
-        .get("chave44_digitos")
+    let col1_name = coluna_doc(config.colunas_doc, "chave44_digitos")
         .ok_or_else(|| SpedError::Config("Configuração 'chave44_digitos' ausente".into()))?;
-    let col2_name = config
-        .colunas_doc
-        .get("chave_de_acesso")
+    let col2_name = coluna_doc(config.colunas_doc, "chave_de_acesso")
         .ok_or_else(|| SpedError::Config("Configuração 'chave_de_acesso' ausente".into()))?;
 
     let find_col_idx = |col_name: &str| -> SpedResult<usize> {
-        column_names
+        headers
             .iter()
-            .position(|&col| col == col_name)
+            .position(|col| col == col_name)
             .ok_or_else(|| SpedError::MissingEssentialColumn {
                 arquivo: path.clone(),
                 coluna: col_name.to_string(),
@@ -443,7 +490,7 @@ fn process_single_csv(
 
     // Grava cabeçalho apenas no primeiro arquivo
     if config.arquivos_csv.first() == Some(&path) {
-        wtr.write_record(rdr.headers()?)?;
+        wtr.write_record(&headers)?;
     }
 
     let mut record = csv::StringRecord::new();
@@ -553,9 +600,9 @@ pub fn exibir_orientacoes_auditoria(config: &Config) {
         "\n 1.1 Foram analisadas as chaves NFe/CTe de 44 dígitos contidas na EFD Contribuições."
     );
 
-    // As colunas vêm do nosso LazyLock de colunas estáticas
-    let col1 = config.colunas_doc.get("chave44_digitos").unwrap_or(&"N/D");
-    let col2 = config.colunas_doc.get("chave_de_acesso").unwrap_or(&"N/D");
+    // As colunas vêm da definição estática ordenada
+    let col1 = coluna_doc(config.colunas_doc, "chave44_digitos").unwrap_or("N/D");
+    let col2 = coluna_doc(config.colunas_doc, "chave_de_acesso").unwrap_or("N/D");
 
     println!("\n Nos Documentos Fiscais de NFe/CTe, há duas colunas principais:");
     println!("  Coluna 1: '{}'", col1);

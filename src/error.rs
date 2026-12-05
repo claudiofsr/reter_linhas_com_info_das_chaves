@@ -26,9 +26,6 @@ pub enum SpedError {
     #[error("Erro no processamento CSV: {0}")]
     Csv(#[from] csv::Error),
 
-    #[error("Arquivo <{arquivo}> contém colunas repetidas: <{coluna}>")]
-    DuplicateColumnName { arquivo: PathBuf, coluna: String },
-
     #[error(
         "Arquivo EFD não definido ou inválido!\n\
         Exemplo:\n\
@@ -36,8 +33,8 @@ pub enum SpedError {
     )]
     EfdFileNotFound,
 
-    #[error("Arquivo <{arquivo}> contém colunas com nome em branco!")]
-    EmptyColumnName { arquivo: PathBuf },
+    #[error("Cabeçalho CSV inválido em {arquivo:?}: {detalhe}")]
+    InvalidHeader { arquivo: PathBuf, detalhe: String },
 
     #[error("Erro de I/O: {0}")]
     Io(#[from] io::Error),

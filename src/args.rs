@@ -49,9 +49,9 @@ pub struct Config {
     pub arquivos_csv: Vec<PathBuf>,
 
     pub target: PathBuf,
-    // Referências para os HasMaps estáticos
+    // Referências para os mapeamentos estáticos de colunas
     pub colunas_efd: &'static HashMap<&'static str, &'static str>,
-    pub colunas_doc: &'static HashMap<&'static str, &'static str>,
+    pub colunas_doc: &'static [(&'static str, &'static str)],
 
     pub nfe_ctes: HashMap<String, HashSet<String>>,
     pub cte_nfes: HashMap<String, HashSet<String>>,
@@ -101,7 +101,7 @@ pub fn get_config() -> SpedResult<Config> {
         target: PathBuf::from(&file_name),
         // Apenas atribuímos as referências estáticas
         colunas_efd: &COLUNAS_EFD,
-        colunas_doc: &COLUNAS_DOC,
+        colunas_doc: COLUNAS_DOC,
         nfe_ctes: HashMap::new(),
         cte_nfes: HashMap::new(),
         cte_components: CteComponents::default(),
@@ -197,7 +197,7 @@ mod tests {
             arquivos_csv: vec![],
             target: PathBuf::from("/tmp/saida.csv"),
             colunas_efd: &COLUNAS_EFD,
-            colunas_doc: &COLUNAS_DOC,
+            colunas_doc: COLUNAS_DOC,
             nfe_ctes: HashMap::new(),
             cte_nfes: HashMap::new(),
             cte_components: CteComponents::default(),

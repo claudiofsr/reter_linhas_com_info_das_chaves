@@ -1,5 +1,5 @@
 use super::*;
-use crate::{COLUNAS_DOC, COLUNAS_EFD, CteComponents, GraphExtension, calcular_dv};
+use crate::{COLUNAS_DOC, COLUNAS_EFD, CteComponents, GraphExtension, calcular_dv, coluna_doc};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -29,7 +29,7 @@ fn mock_config(dir: &Path, efd_path: PathBuf, arquivos_csv: Vec<PathBuf>) -> Con
         arquivos_csv,
         target: dir.join("ZZZ-000000-Resultado.csv"),
         colunas_efd: &COLUNAS_EFD,
-        colunas_doc: &COLUNAS_DOC,
+        colunas_doc: COLUNAS_DOC,
         nfe_ctes: HashMap::new(),
         cte_nfes: HashMap::new(),
         cte_components: CteComponents::default(),
@@ -174,14 +174,14 @@ fn teste_regressao_read_csv_files_e_merge_multilinha_e_duplicatas() {
     let csv1 = dir.join("2024-CTe-Destinatario.csv");
     let csv2 = dir.join("2024-NFe-Emitente.csv");
 
-    let headers: Vec<&str> = COLUNAS_DOC.values().copied().collect();
+    let headers: Vec<&str> = COLUNAS_DOC.iter().map(|&(_, v)| v).collect();
     let idx_chave = headers
         .iter()
-        .position(|&h| h == *COLUNAS_DOC.get("chave44_digitos").unwrap())
+        .position(|&h| h == coluna_doc(COLUNAS_DOC, "chave44_digitos").unwrap())
         .unwrap();
     let idx_obs = headers
         .iter()
-        .position(|&h| h == *COLUNAS_DOC.get("observacoes").unwrap())
+        .position(|&h| h == coluna_doc(COLUNAS_DOC, "observacoes").unwrap())
         .unwrap();
 
     let nfe_1 = chave_ficticia_valida("55", "1");
@@ -255,7 +255,7 @@ fn teste_read_csv_files_propaga_erro_coluna_ausente() {
     let cfg = mock_config(&dir, dir.join("efd.csv"), vec![csv_ruim.clone()]);
     let res = read_csv_files(&cfg, &HashSet::new());
 
-    assert!(matches!(res, Err(SpedError::MissingEssentialColumn { .. })));
+    assert!(matches!(res, Err(SpedError::InvalidHeader { .. })));
     assert!(!Path::new(&cfg.to_hash(&csv_ruim)).exists());
 }
 
@@ -314,14 +314,14 @@ fn teste_process_csv_retencao_pela_coluna2() {
     let (dir, _guard) = new_temp_dir("coluna2");
     let csv_path = dir.join("2024-CTe-Destinatario.csv");
 
-    let headers: Vec<&str> = COLUNAS_DOC.values().copied().collect();
+    let headers: Vec<&str> = COLUNAS_DOC.iter().map(|&(_, v)| v).collect();
     let idx_col1 = headers
         .iter()
-        .position(|&h| h == *COLUNAS_DOC.get("chave44_digitos").unwrap())
+        .position(|&h| h == coluna_doc(COLUNAS_DOC, "chave44_digitos").unwrap())
         .unwrap();
     let idx_col2 = headers
         .iter()
-        .position(|&h| h == *COLUNAS_DOC.get("chave_de_acesso").unwrap())
+        .position(|&h| h == coluna_doc(COLUNAS_DOC, "chave_de_acesso").unwrap())
         .unwrap();
 
     let cte_1 = chave_ficticia_valida("57", "1");
@@ -381,4 +381,126 @@ fn teste_process_csv_retencao_pela_coluna2() {
         extrair_chave_44(records[1].get(idx_col1).unwrap()),
         Some(cte_4)
     );
+}
+
+#[test]
+fn teste_colunas_doc_integridade_estatica() {
+    assert_eq!(COLUNAS_DOC.len(), 56);
+
+    let mut chaves = HashSet::with_capacity(COLUNAS_DOC.len());
+    let mut nomes = HashSet::with_capacity(COLUNAS_DOC.len());
+    for &(chave, nome) in COLUNAS_DOC {
+        assert!(!chave.trim().is_empty());
+        assert!(!nome.trim().is_empty());
+        assert!(
+            chaves.insert(chave),
+            "Chave duplicada em COLUNAS_DOC: {chave}"
+        );
+        assert!(nomes.insert(nome), "Nome duplicado em COLUNAS_DOC: {nome}");
+    }
+
+    assert!(coluna_doc(COLUNAS_DOC, "chave44_digitos").is_some());
+    assert!(coluna_doc(COLUNAS_DOC, "chave_de_acesso").is_some());
+    assert!(coluna_doc(COLUNAS_DOC, "inexistente").is_none());
+}
+
+#[test]
+fn teste_validar_colunas_csv_sucesso_e_erros() {
+    let dummy_path = Path::new("doc_ficticio.csv");
+    let esperadas: Vec<&str> = COLUNAS_DOC.iter().map(|&(_, v)| v).collect();
+
+    // 1. Cabeçalho exato e na mesma ordem
+    let rec_ok: csv::StringRecord = esperadas.iter().copied().collect();
+    assert!(validar_colunas_csv(&rec_ok, dummy_path).is_ok());
+
+    // 2. Cabeçalho vazio
+    let rec_vazio = csv::StringRecord::new();
+    assert!(matches!(
+        validar_colunas_csv(&rec_vazio, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. }) if detalhe.contains("vazio")
+    ));
+
+    // 3. Coluna com nome em branco
+    let mut com_branco = esperadas.clone();
+    com_branco[0] = "   ";
+    let rec_branco: csv::StringRecord = com_branco.into_iter().collect();
+    assert!(matches!(
+        validar_colunas_csv(&rec_branco, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. }) if detalhe.contains("em branco")
+    ));
+
+    // 4. Coluna duplicada
+    let mut com_duplicada = esperadas.clone();
+    com_duplicada[1] = esperadas[0];
+    let rec_duplicada: csv::StringRecord = com_duplicada.into_iter().collect();
+    assert!(matches!(
+        validar_colunas_csv(&rec_duplicada, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. }) if detalhe.contains("duplicada")
+    ));
+
+    // 5. Coluna ausente
+    let rec_ausente: csv::StringRecord = esperadas[..esperadas.len() - 1].iter().copied().collect();
+    assert!(matches!(
+        validar_colunas_csv(&rec_ausente, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. }) if detalhe.contains("Ausentes")
+    ));
+
+    // 6. Coluna extra inesperada
+    let mut com_extra = esperadas.clone();
+    com_extra.push("Coluna Extra Inesperada");
+    let rec_extra: csv::StringRecord = com_extra.into_iter().collect();
+    assert!(matches!(
+        validar_colunas_csv(&rec_extra, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. }) if detalhe.contains("Inesperadas")
+    ));
+
+    // 7. Mesmas colunas, porém com ordem trocada
+    let mut ordem_trocada = esperadas;
+    ordem_trocada.swap(0, 1);
+    let rec_trocado: csv::StringRecord = ordem_trocada.into_iter().collect();
+    assert!(matches!(
+        validar_colunas_csv(&rec_trocado, dummy_path),
+        Err(SpedError::InvalidHeader { ref detalhe, .. })
+            if detalhe.contains("Ordem das colunas diverge na posição 1")
+    ));
+}
+
+#[test]
+fn teste_regressao_read_csv_files_rejeita_ordem_ou_coluna_extra() {
+    let (dir, _guard) = new_temp_dir("ordem_divergente");
+    let csv_ok = dir.join("2024-CTe-Destinatario.csv");
+    let csv_trocado = dir.join("2024-NFe-Emitente.csv");
+
+    let headers_ok: Vec<&str> = COLUNAS_DOC.iter().map(|&(_, v)| v).collect();
+    let mut headers_trocados = headers_ok.clone();
+    headers_trocados.swap(0, 1);
+
+    let escrever_com_header = |path: &Path, hdrs: &[&str]| {
+        let mut wtr = csv::WriterBuilder::new()
+            .delimiter(b';')
+            .from_path(path)
+            .unwrap();
+        wtr.write_record(hdrs).unwrap();
+        let row = vec!["val"; hdrs.len()];
+        wtr.write_record(&row).unwrap();
+        wtr.flush().unwrap();
+    };
+
+    escrever_com_header(&csv_ok, &headers_ok);
+    escrever_com_header(&csv_trocado, &headers_trocados);
+
+    let cfg = mock_config(
+        &dir,
+        dir.join("efd.csv"),
+        vec![csv_ok.clone(), csv_trocado.clone()],
+    );
+    let res = read_csv_files(&cfg, &HashSet::new());
+
+    assert!(matches!(
+        res,
+        Err(SpedError::InvalidHeader { ref detalhe, .. })
+            if detalhe.contains("Ordem das colunas diverge na posição 1")
+    ));
+    assert!(!Path::new(&cfg.to_hash(&csv_ok)).exists());
+    assert!(!Path::new(&cfg.to_hash(&csv_trocado)).exists());
 }
