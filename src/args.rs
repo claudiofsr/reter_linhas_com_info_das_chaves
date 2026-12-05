@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{COLUNAS_DOC, COLUNAS_EFD, REGEX_SEARCH_CSV, SpedError, SpedResult};
+use crate::{COLUNAS_DOC, COLUNAS_EFD, CteComponents, REGEX_SEARCH_CSV, SpedError, SpedResult};
 
 // Estrutura para o Clap processar os argumentos da linha de comando
 #[derive(Parser, Debug)]
@@ -55,8 +55,7 @@ pub struct Config {
 
     pub nfe_ctes: HashMap<String, HashSet<String>>,
     pub cte_nfes: HashMap<String, HashSet<String>>,
-    pub cte_complementar: HashMap<String, HashSet<String>>,
-    pub total_de_itens_analisados: usize,
+    pub cte_components: CteComponents,
 }
 
 impl Config {
@@ -89,7 +88,7 @@ pub fn get_config() -> SpedResult<Config> {
     let mut rng = rand::rng();
     let file_name = format!(
         "ZZZ-{:06}-Info da Receita sobre o Contribuinte.csv",
-        rng.random_range(0..999999)
+        rng.random_range(0..=999_999)
     );
 
     Ok(Config {
@@ -105,8 +104,7 @@ pub fn get_config() -> SpedResult<Config> {
         colunas_doc: &COLUNAS_DOC,
         nfe_ctes: HashMap::new(),
         cte_nfes: HashMap::new(),
-        cte_complementar: HashMap::new(),
-        total_de_itens_analisados: 0,
+        cte_components: CteComponents::default(),
     })
 }
 
@@ -141,4 +139,76 @@ pub fn search_csv_files(dir: &std::path::Path) -> SpedResult<Vec<PathBuf>> {
     arquivos_csv.sort();
 
     Ok(arquivos_csv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn search_csv_files_filtra_e_ordena() {
+        let dir = std::env::temp_dir().join(format!("test_search_csv_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = TempDirGuard(dir.clone());
+
+        assert!(matches!(
+            search_csv_files(&dir),
+            Err(SpedError::NoCSVFilesFound)
+        ));
+
+        for nome in [
+            "DadosAdicionais-NFe.csv",
+            "2024-CTe-Destinatario.csv",
+            "ZZZ-000001-Info da Receita sobre o Contribuinte.csv",
+            "ignorar.txt",
+        ] {
+            File::create(dir.join(nome)).unwrap();
+        }
+
+        let encontrados = search_csv_files(&dir).unwrap();
+        let nomes: Vec<String> = encontrados
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+
+        assert_eq!(
+            nomes,
+            vec!["2024-CTe-Destinatario.csv", "DadosAdicionais-NFe.csv"]
+        );
+    }
+
+    #[test]
+    fn config_to_hash_gera_caminho_deterministico() {
+        let cfg = Config {
+            clear: false,
+            docs_keys: false,
+            efd_keys: false,
+            efd_path: PathBuf::from("efd.csv"),
+            verbose: false,
+            arquivos_csv: vec![],
+            target: PathBuf::from("/tmp/saida.csv"),
+            colunas_efd: &COLUNAS_EFD,
+            colunas_doc: &COLUNAS_DOC,
+            nfe_ctes: HashMap::new(),
+            cte_nfes: HashMap::new(),
+            cte_components: CteComponents::default(),
+        };
+
+        let h1 = cfg.to_hash(Path::new("a.csv"));
+        let h2 = cfg.to_hash(Path::new("a.csv"));
+        let h3 = cfg.to_hash(Path::new("b.csv"));
+
+        assert!(h1.starts_with("/tmp/saida.csv.tmp."));
+        assert_eq!(h1, h2);
+        assert_ne!(h1, h3);
+    }
 }
