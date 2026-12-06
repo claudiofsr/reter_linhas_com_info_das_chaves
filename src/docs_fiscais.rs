@@ -9,10 +9,11 @@ use std::{
 
 use crate::{
     COLUNAS_DOC, Config, RE_MULTISPACE, SpedError, SpedResult, TipoDeArquivo, buscar_coluna,
-    extrair_unica_chave_44, fmt_milhares,
+    fmt_milhares,
     utils::{
         abrir_bufreader, build_csv_reader, chave_valida_modelo, contem_chave_no_filtro,
-        imprimir_cabecalho_verbose, validar_cabecalho_basico, visitar_chaves_44,
+        extrair_chave_44_em_buf, imprimir_cabecalho_verbose, validar_cabecalho_basico,
+        visitar_chaves_44,
     },
 };
 
@@ -273,6 +274,7 @@ fn process_single_csv(
     let mut record = csv::StringRecord::new();
     let mut out_record = csv::ByteRecord::new();
     let mut found_in_file = HashSet::new();
+    let mut key_buf = [0u8; 44];
     let mut count = 0;
 
     while rdr
@@ -283,7 +285,7 @@ fn process_single_csv(
 
         let match_col1 = record
             .get(col1_idx)
-            .and_then(extrair_unica_chave_44)
+            .and_then(|s| extrair_chave_44_em_buf(s, &mut key_buf))
             .filter(|&k| filter.contains(k));
 
         let match_col2 = record

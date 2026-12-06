@@ -152,23 +152,35 @@ pub(crate) fn visitar_chaves_44<'a>(
     false
 }
 
-/// Extrai exatamente uma chave de 44 dígitos ASCII contíguos em `s` sem alocar memória.
-/// Retorna `None` se não houver nenhuma ou se houver mais de uma.
-pub fn extrair_unica_chave_44(s: &str) -> Option<&str> {
-    let mut encontrada = None;
-    let duplicada = visitar_chaves_44(s, |chave| {
-        if encontrada.is_some() {
-            return ControlFlow::Break(());
+/// Extrai exatamente 44 dígitos ASCII de `s` (ignorando aspas, espaços e separadores)
+/// usando buffer em pilha, sem alocações no heap.
+pub(crate) fn extrair_chave_44_em_buf<'a>(s: &str, buf: &'a mut [u8; 44]) -> Option<&'a str> {
+    if s.len() < 44 {
+        return None;
+    }
+
+    let mut len = 0usize;
+    for b in s.bytes() {
+        if b.is_ascii_digit() {
+            if len == 44 {
+                return None;
+            }
+            buf[len] = b;
+            len += 1;
         }
-        encontrada = Some(chave);
-        ControlFlow::Continue(())
-    });
-    if duplicada { None } else { encontrada }
+    }
+
+    if len == 44 {
+        std::str::from_utf8(buf).ok()
+    } else {
+        None
+    }
 }
 
-/// Extrai exatamente 44 dígitos ASCII contíguos de uma string.
+/// Extrai exatamente 44 dígitos ASCII de uma string (ignorando aspas/espaços/ruído).
 pub fn extrair_chave_44(s: &str) -> Option<String> {
-    extrair_unica_chave_44(s).map(str::to_string)
+    let mut buf = [0u8; 44];
+    extrair_chave_44_em_buf(s, &mut buf).map(str::to_string)
 }
 
 /// Extrai todas as sequências contíguas de exatamente 44 dígitos ASCII em `s`.

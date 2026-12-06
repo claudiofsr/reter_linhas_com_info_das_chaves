@@ -7,9 +7,10 @@ use std::{
 
 use crate::{
     COLUNAS_DOC, COLUNAS_EFD, Config, SpedError, SpedResult, TipoDeArquivo, buscar_coluna,
-    extrair_unica_chave_44, fmt_milhares, get_modelo_documentos_fiscais,
+    fmt_milhares, get_modelo_documentos_fiscais,
     utils::{
-        build_csv_reader, imprimir_cabecalho_verbose, modelo_da_chave, validar_cabecalho_basico,
+        build_csv_reader, extrair_chave_44_em_buf, imprimir_cabecalho_verbose, modelo_da_chave,
+        validar_cabecalho_basico,
     },
     validar_chave_acesso,
 };
@@ -57,13 +58,14 @@ pub fn get_efd_info(config: &Config) -> SpedResult<HashSet<String>> {
         })?;
 
     let mut keys_efd = HashSet::new();
+    let mut key_buf = [0u8; 44];
 
     for (idx, result) in rdr.records().enumerate() {
         let record =
             result.map_err(|e| SpedError::from_csv(e, config.efd_path.clone(), idx + 2))?;
 
         if let Some(content) = record.get(idx_chave)
-            && let Some(chave) = extrair_unica_chave_44(content)
+            && let Some(chave) = extrair_chave_44_em_buf(content, &mut key_buf)
         {
             add_correlated_keys_to_info(config, chave, &mut keys_efd);
             if !keys_efd.contains(chave) {

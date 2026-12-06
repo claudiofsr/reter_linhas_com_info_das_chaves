@@ -2,7 +2,7 @@ use std::{collections::HashSet, fs};
 
 use super::*;
 use crate::{
-    extrair_chave_44, extrair_todas_chaves_44, extrair_unica_chave_44,
+    extrair_chave_44, extrair_todas_chaves_44,
     test_common::{chave_ficticia_valida, mock_config, new_temp_dir},
 };
 
@@ -16,11 +16,49 @@ fn teste_extrair_chave_44() {
 }
 
 #[test]
-fn teste_extrair_chave_44_rejeita_digitos_dispersos() {
+fn teste_extrair_chave_44_suporta_espacos_e_separadores() {
     let valida = chave_ficticia_valida("55", "123");
+    let em_blocos = valida
+        .as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
     let com_tracos = format!("{}-{}-{}", &valida[..14], &valida[14..28], &valida[28..]);
-    assert_eq!(extrair_chave_44(&com_tracos), None);
-    assert_eq!(extrair_unica_chave_44(&format!("{valida}, {valida}")), None);
+
+    assert_eq!(extrair_chave_44(&em_blocos), Some(valida.clone()));
+    assert_eq!(extrair_chave_44(&com_tracos), Some(valida.clone()));
+    assert_eq!(extrair_chave_44(&format!("{valida}, {valida}")), None);
+}
+
+#[test]
+fn teste_regressao_get_efd_info_com_chave_formatada_com_espacos() {
+    let (dir, _guard) = new_temp_dir("efd_espacos");
+    let efd_path = dir.join("efd_espacos.csv");
+
+    let headers: Vec<&str> = COLUNAS_EFD.iter().map(|&(_, v)| v).collect();
+    let idx_chave = headers
+        .iter()
+        .position(|&h| h == buscar_coluna(COLUNAS_EFD, "chave_documento").unwrap())
+        .unwrap();
+
+    let nfe_1 = chave_ficticia_valida("55", "777");
+    let nfe_formatada = nfe_1
+        .as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let mut row = vec!["x"; headers.len()];
+    row[idx_chave] = &nfe_formatada;
+
+    let conteudo = format!("{}\n{}\n", headers.join("|"), row.join("|"));
+    fs::write(&efd_path, conteudo).unwrap();
+
+    let cfg = mock_config(&dir, efd_path, vec![]);
+    let keys = get_efd_info(&cfg).unwrap();
+    assert_eq!(keys, HashSet::from([nfe_1]));
 }
 
 #[test]
