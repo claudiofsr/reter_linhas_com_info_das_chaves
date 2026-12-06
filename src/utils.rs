@@ -1,3 +1,5 @@
+//! Utilitários compartilhados de I/O CSV, extração de chaves de 44 dígitos e formatação.
+
 use std::{
     collections::{BTreeMap, HashSet},
     fs::File,
@@ -15,7 +17,7 @@ pub enum TipoDeArquivo {
     DocFiscais,
 }
 
-/// Limpar a tela.
+/// Limpa a tela do terminal quando `--clear` é informado.
 pub fn clear_screen(clear_screen: bool) -> SpedResult<()> {
     if clear_screen {
         if cfg!(target_os = "windows") {
@@ -28,29 +30,32 @@ pub fn clear_screen(clear_screen: bool) -> SpedResult<()> {
     Ok(())
 }
 
-/// Exibe a descrição, autoria e versão do programa.
+/// Exibe cabeçalho e explicação didática do fluxo no terminal.
 pub fn imprimir_versao_do_programa() {
-    let descr = [
-        "Este programa analisa informações do arquivo de EFD Contribuições e de arquivos de Documentos Fiscais.",
-        "Estas informações são identificadas por chaves numéricas (cada chave pode conter vários itens).",
-        "As chaves são compostas por 44 dígitos e classificadas por códigos de 2 dígitos internos.",
-        "As chaves classificadas como NFe possuem o código 55.",
-        "As chaves classificadas como CTe possuem o código 57.",
-        "Do arquivo de EFD Contribuições são retidas as informações das chaves NFes e CTes.",
-        "Em seguida, informações destas chaves indicadas no arquivo de EFD Contribuições são pesquisadas nos arquivos de Documentos Fiscais.",
-        "As informações das chaves encontradas nos arquivos de Documentos Fiscais são retidas no arquivo <Info da Receita sobre o Contribuinte.csv>.",
-        "As informações das chaves não encontradas nos arquivos de Documentos Fiscais são indicadas em arquivos com códigos de 44 dígitos a serem pesquisados no ReceitaNet-BX.",
-    ];
-
     let author = "Claudio Fernandes de Souza Rodrigues (claudiofsr@yahoo.com)";
-    let date = "3 de Fevereiro de 2026 (inicio: 01 de Outubro de 2018)";
+    let date = "3 de Fevereiro de 2026 (início: 01 de Outubro de 2018)";
     let version = "0.80";
 
-    for line in &descr {
-        println!(" {line}");
-    }
+    let descr = [
+        "Este programa analisa e cruza chaves de acesso (44 dígitos) da EFD Contribuições com Documentos Fiscais.",
+        "Cada chave identifica um documento fiscal eletrônico (que pode conter vários itens) pelo código do modelo:",
+        "  - Modelo 55: Nota Fiscal Eletrônica (NF-e)",
+        "  - Modelo 57: Conhecimento de Transporte Eletrônico (CT-e)",
+        "  - Outros modelos (ex.: 66 NF3e) também são contabilizados na EFD quando presentes.",
+        "Fluxo resumido:",
+        "  1. Retém as chaves escrituradas na EFD Contribuições e expande vínculos por transitividade (XML / CT-es complementares).",
+        "  2. Filtra e consolida os itens correspondentes dos CSVs de Documentos Fiscais em <Info da Receita sobre o Contribuinte.csv>.",
+        "  3. Exporta as chaves não encontradas em arquivos <.txt> (blocos de até 900 chaves) para pesquisa no ReceitaNet-BX.",
+    ];
 
-    println!("\n {author}\n {date}\n versão: {version}\n");
+    println!(
+        "reter_linhas_com_info_das_chaves v{version} — Auditoria SPED EFD Contribuições x Documentos Fiscais"
+    );
+    println!("{author} | {date}\n");
+    for line in &descr {
+        println!("  {line}");
+    }
+    println!();
 }
 
 pub(crate) fn abrir_bufreader(path: &Path) -> SpedResult<BufReader<File>> {
@@ -236,6 +241,23 @@ pub fn fmt_milhares(n: usize) -> String {
     result
 }
 
+pub fn fmt_tamanho(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.2} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.2} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 pub fn imprimir_informacao_segregada(keys: &HashSet<String>, nome: &str, exibir_chaves: bool) {
     let hash_seg = keys.iter().filter_map(|key| modelo_da_chave(key)).fold(
         BTreeMap::<String, usize>::new(),
@@ -245,22 +267,37 @@ pub fn imprimir_informacao_segregada(keys: &HashSet<String>, nome: &str, exibir_
         },
     );
 
-    let mut running_sum = 0;
+    let sep = concat!("-", "--");
+    println!("  {sep} {nome} {sep}");
+    if hash_seg.is_empty() {
+        println!("  Nenhuma chave encontrada.\n");
+        return;
+    }
 
     let max_len = hash_seg
         .keys()
         .map(|codigo| get_modelo_documentos_fiscais(codigo).chars().count())
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .max(9);
 
-    println!(" --- Relatório de Chaves: {nome} ---");
+    println!(
+        "  {:<6} | {:<max_len$} | {:>10} | {:>10}",
+        "Modelo", "Documento", "Quantidade", "Acumulado"
+    );
+    println!(
+        "  {:-<6}-+-{:-<max_len$}-+-{:-<10}-+-{:-<10}",
+        "", "", "", ""
+    );
 
+    let mut running_sum = 0;
     for (codigo, qtd) in &hash_seg {
         let doc_nome = get_modelo_documentos_fiscais(codigo);
         running_sum += qtd;
-
         println!(
-            " Número de chaves em {nome} (modelo {codigo} : {doc_nome:<max_len$}) = {:>9} ( soma acumulada = {:>9} )",
+            "  {:^6} | {:<max_len$} | {:>10} | {:>10}",
+            codigo,
+            doc_nome,
             fmt_milhares(*qtd),
             fmt_milhares(running_sum)
         );
@@ -269,9 +306,9 @@ pub fn imprimir_informacao_segregada(keys: &HashSet<String>, nome: &str, exibir_
     if exibir_chaves {
         let mut sorted: Vec<&str> = keys.iter().map(String::as_str).collect();
         sorted.sort_unstable();
-        println!("\n Detalhamento das chaves:");
+        println!("\n  Detalhamento das chaves ({nome}):");
         for key in sorted {
-            println!("  -> {key}");
+            println!("    -> {key}");
         }
     }
     println!();

@@ -1,3 +1,8 @@
+//! Processamento paralelo, validação de esquema e consolidação dos CSVs de Documentos Fiscais.
+//!
+//! Trata arquivos delimitados por `;` seguindo exatamente a ordem de colunas de `COLUNAS_DOC`,
+//! além dos mapas auxiliares `cte_nfes.txt` e de CT-es complementares.
+
 use rayon::prelude::*;
 use std::{
     collections::{HashMap, HashSet},
@@ -17,26 +22,50 @@ use crate::{
     },
 };
 
-/// Tipo alias para representar o mapa de relações entre chaves de CTe.
-pub type KeyMap = HashMap<String, HashSet<String>>;
+/// Mapa de relações entre chaves de CT-e e NF-es/CT-es correlacionados.
+pub type MapaChaves = HashMap<String, HashSet<String>>;
 
-fn mesclar_keymaps(mut map_a: KeyMap, map_b: KeyMap) -> KeyMap {
+#[derive(Debug)]
+pub struct CsvArquivoStats {
+    pub caminho: PathBuf,
+    pub itens_lidos: usize,
+    pub linhas_retidas: usize,
+}
+
+#[derive(Debug, Default)]
+pub struct DocsResumo {
+    pub chaves_encontradas: HashSet<String>,
+    pub arquivos: Vec<CsvArquivoStats>,
+    pub total_itens_lidos: usize,
+    pub total_linhas_retidas: usize,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MergeResumo {
+    pub registros_dados: usize,
+    pub duplicatas_removidas: usize,
+    pub tamanho_bytes: u64,
+}
+
+fn mesclar_mapas(mut map_a: MapaChaves, map_b: MapaChaves) -> MapaChaves {
     for (key, values) in map_b {
         map_a.entry(key).or_default().extend(values);
     }
     map_a
 }
 
-pub fn ler_todas_as_nfes_deste_cte(path: impl AsRef<Path>) -> SpedResult<KeyMap> {
+pub fn carregar_mapa_cte_nfes(path: impl AsRef<Path>) -> SpedResult<MapaChaves> {
     let path = path.as_ref();
     let reader = abrir_bufreader(path)?;
 
-    let hash: KeyMap = reader
+    let (hash, invalidas): (MapaChaves, usize) = reader
         .lines()
         .par_bridge()
         .try_fold(
-            HashMap::new,
-            |mut acc: KeyMap, line_result| -> SpedResult<KeyMap> {
+            || (HashMap::new(), 0usize),
+            |(mut acc, mut inv): (MapaChaves, usize),
+             line_result|
+             -> SpedResult<(MapaChaves, usize)> {
                 let line = line_result?;
                 let mut cte_opt: Option<&str> = None;
 
@@ -50,43 +79,58 @@ pub fn ler_todas_as_nfes_deste_cte(path: impl AsRef<Path>) -> SpedResult<KeyMap>
                                     .or_default()
                                     .insert(chave.to_string());
                             }
+                        } else {
+                            inv += 1;
                         }
                         ControlFlow::Continue(())
                     } else if chave_valida_modelo(chave, "57") {
                         cte_opt = Some(chave);
                         ControlFlow::Continue(())
                     } else {
+                        inv += 1;
                         ControlFlow::Break(())
                     }
                 });
-                Ok(acc)
+                Ok((acc, inv))
             },
         )
-        .try_reduce(HashMap::new, |a, b| Ok(mesclar_keymaps(a, b)))?;
+        .try_reduce(
+            || (HashMap::new(), 0usize),
+            |(a, inv_a), (b, inv_b)| Ok((mesclar_mapas(a, b), inv_a + inv_b)),
+        )?;
 
     let num_cte = hash.len();
     let num_nfe = hash.values().map(|v| v.len()).sum::<usize>();
 
     println!(
-        "Encontrado {:>6} CTes contendo no total {:>6} NFes no arquivo <{}>.",
+        "  <{}>: {} CT-es -> {} NF-es",
+        path.display(),
         fmt_milhares(num_cte),
         fmt_milhares(num_nfe),
-        path.display()
     );
+    if invalidas > 0 {
+        println!(
+            "  ⚠ Ignorada(s) {} chave(s) com modelo/DV inválido em <{}>.",
+            fmt_milhares(invalidas),
+            path.display()
+        );
+    }
 
     Ok(hash)
 }
 
-pub fn ler_chave_complementar_deste_cte(path: impl AsRef<Path>) -> SpedResult<KeyMap> {
+pub fn carregar_grafo_cte_complementar(path: impl AsRef<Path>) -> SpedResult<MapaChaves> {
     let path = path.as_ref();
     let reader = abrir_bufreader(path)?;
 
-    let hash: KeyMap = reader
+    let (hash, invalidas): (MapaChaves, usize) = reader
         .lines()
         .par_bridge()
         .try_fold(
-            HashMap::new,
-            |mut acc: KeyMap, line_result| -> SpedResult<KeyMap> {
+            || (HashMap::new(), 0usize),
+            |(mut acc, mut inv): (MapaChaves, usize),
+             line_result|
+             -> SpedResult<(MapaChaves, usize)> {
                 let line = line_result?;
                 let mut pair: [Option<&str>; 2] = [None, None];
                 let mut count = 0usize;
@@ -101,32 +145,44 @@ pub fn ler_chave_complementar_deste_cte(path: impl AsRef<Path>) -> SpedResult<Ke
                     }
                 });
 
-                if let [Some(cte), Some(comp)] = pair
-                    && chave_valida_modelo(cte, "57")
-                    && chave_valida_modelo(comp, "57")
-                    && cte != comp
-                {
-                    acc.entry(cte.to_string())
-                        .or_default()
-                        .insert(comp.to_string());
-                    acc.entry(comp.to_string())
-                        .or_default()
-                        .insert(cte.to_string());
+                if let [Some(cte), Some(comp)] = pair {
+                    if chave_valida_modelo(cte, "57") && chave_valida_modelo(comp, "57") {
+                        if cte != comp {
+                            acc.entry(cte.to_string())
+                                .or_default()
+                                .insert(comp.to_string());
+                            acc.entry(comp.to_string())
+                                .or_default()
+                                .insert(cte.to_string());
+                        }
+                    } else {
+                        inv += 1;
+                    }
                 }
-                Ok(acc)
+                Ok((acc, inv))
             },
         )
-        .try_reduce(HashMap::new, |a, b| Ok(mesclar_keymaps(a, b)))?;
+        .try_reduce(
+            || (HashMap::new(), 0usize),
+            |(a, inv_a), (b, inv_b)| Ok((mesclar_mapas(a, b), inv_a + inv_b)),
+        )?;
 
     let num_cte = hash.len();
     let num_com = hash.values().map(|v| v.len()).sum::<usize>();
 
     println!(
-        "Encontrado {:>6} CTes contendo no total {:>6} CTes Complementares no arquivo <{}>.",
+        "  <{}>: {} CT-es -> {} CT-es complementares",
+        path.display(),
         fmt_milhares(num_cte),
         fmt_milhares(num_com),
-        path.display()
     );
+    if invalidas > 0 {
+        println!(
+            "  ⚠ Ignorada(s) {} linha(s) com modelo/DV inválido em <{}>.",
+            fmt_milhares(invalidas),
+            path.display()
+        );
+    }
 
     Ok(hash)
 }
@@ -189,18 +245,21 @@ struct TempFilesCleanup<'a>(&'a Config);
 impl Drop for TempFilesCleanup<'_> {
     fn drop(&mut self) {
         for path in &self.0.arquivos_csv {
-            let _ = fs::remove_file(self.0.to_hash(path));
+            let _ = fs::remove_file(self.0.temp_path(path));
         }
     }
 }
 
-/// Processamento Paralelo de CSVs de Documentos Fiscais
-pub fn read_csv_files(config: &Config, keys_efd: &HashSet<String>) -> SpedResult<HashSet<String>> {
+/// Processamento paralelo dos CSVs de Documentos Fiscais.
+pub fn processar_arquivos_csv(
+    config: &Config,
+    keys_efd: &HashSet<String>,
+) -> SpedResult<DocsResumo> {
     let results = config
         .arquivos_csv
         .par_iter()
         .map(|path| process_single_csv(path.to_path_buf(), config, keys_efd))
-        .collect::<SpedResult<Vec<(HashSet<String>, usize)>>>();
+        .collect::<SpedResult<Vec<(HashSet<String>, CsvArquivoStats)>>>();
 
     let results = match results {
         Ok(res) => res,
@@ -210,26 +269,45 @@ pub fn read_csv_files(config: &Config, keys_efd: &HashSet<String>) -> SpedResult
         }
     };
 
-    let mut total_itens = 0usize;
-    let mut keys_encontradas = HashSet::new();
-    for (set, count) in results {
-        total_itens += count;
-        keys_encontradas.extend(set);
+    let mut resumo = DocsResumo::default();
+    for (set, stats) in results {
+        resumo.total_itens_lidos += stats.itens_lidos;
+        resumo.total_linhas_retidas += stats.linhas_retidas;
+        resumo.arquivos.push(stats);
+        resumo.chaves_encontradas.extend(set);
     }
 
+    let max_nome = resumo
+        .arquivos
+        .iter()
+        .map(|a| a.caminho.display().to_string().len())
+        .max()
+        .unwrap_or_default()
+        .max(5);
+
+    for arq in &resumo.arquivos {
+        println!(
+            "  {:<max_nome$} : {:>9} itens lidos -> {:>9} retidos",
+            arq.caminho.display(),
+            fmt_milhares(arq.itens_lidos),
+            fmt_milhares(arq.linhas_retidas),
+        );
+    }
     println!(
-        " Total de itens analisados nos documentos fiscais: {}",
-        fmt_milhares(total_itens)
+        "  {:<max_nome$} : {:>9} itens lidos -> {:>9} retidos\n",
+        "Total",
+        fmt_milhares(resumo.total_itens_lidos),
+        fmt_milhares(resumo.total_linhas_retidas),
     );
 
-    Ok(keys_encontradas)
+    Ok(resumo)
 }
 
 fn process_single_csv(
     path: PathBuf,
     config: &Config,
     filter: &HashSet<String>,
-) -> SpedResult<(HashSet<String>, usize)> {
+) -> SpedResult<(HashSet<String>, CsvArquivoStats)> {
     let delimiter = b';';
     let mut rdr = build_csv_reader(&path, delimiter)?;
     let headers = rdr.headers()?.clone();
@@ -258,7 +336,7 @@ fn process_single_csv(
     let col1_idx = find_col_idx(col1_name)?;
     let col2_idx = find_col_idx(col2_name)?;
 
-    let temp_path = config.to_hash(&path);
+    let temp_path = config.temp_path(&path);
     let temp_file = File::create(&temp_path)?;
     let mut wtr = csv::WriterBuilder::new()
         .delimiter(delimiter)
@@ -275,7 +353,8 @@ fn process_single_csv(
     let mut out_record = csv::ByteRecord::new();
     let mut found_in_file = HashSet::new();
     let mut key_buf = [0u8; 44];
-    let mut count = 0;
+    let mut count = 0usize;
+    let mut linhas_retidas = 0usize;
 
     while rdr
         .read_record(&mut record)
@@ -293,6 +372,7 @@ fn process_single_csv(
             .is_some_and(|s| contem_chave_no_filtro(s, filter));
 
         if match_col1.is_some() || match_col2 {
+            linhas_retidas += 1;
             if let Some(k1) = match_col1
                 && !found_in_file.contains(k1)
             {
@@ -314,16 +394,18 @@ fn process_single_csv(
     }
 
     wtr.flush()?;
-    Ok((found_in_file, count))
+    Ok((
+        found_in_file,
+        CsvArquivoStats {
+            caminho: path,
+            itens_lidos: count,
+            linhas_retidas,
+        },
+    ))
 }
 
-pub fn merge_files(config: &Config) -> SpedResult<()> {
+pub fn mesclar_arquivos_temporarios(config: &Config) -> SpedResult<MergeResumo> {
     let _cleanup = TempFilesCleanup(config);
-
-    println!(
-        "\n Mesclar arquivos temporários em <{}>...\n",
-        config.target.display()
-    );
 
     let final_file = File::create(&config.target)?;
     let mut wtr = csv::WriterBuilder::new()
@@ -342,10 +424,16 @@ pub fn merge_files(config: &Config) -> SpedResult<()> {
         .unwrap_or_default();
 
     let mut record = csv::ByteRecord::new();
+    let mut total_lidos = 0usize;
+    let mut total_escritos = 0usize;
 
     for path in &config.arquivos_csv {
-        let temp_path = config.to_hash(path);
-        println!("{:<max$} -> {temp_path:?}", path.display());
+        let temp_path = config.temp_path(path);
+        println!(
+            "  Mesclando {:<max$} -> {}",
+            path.display(),
+            temp_path.display()
+        );
 
         {
             let reader = abrir_bufreader(&temp_path)?;
@@ -355,6 +443,7 @@ pub fn merge_files(config: &Config) -> SpedResult<()> {
                 .from_reader(reader);
 
             while rdr.read_byte_record(&mut record)? {
+                total_lidos += 1;
                 let mut hasher = blake3::Hasher::new();
                 for field in &record {
                     hasher.update(&(field.len() as u64).to_le_bytes());
@@ -362,6 +451,7 @@ pub fn merge_files(config: &Config) -> SpedResult<()> {
                 }
                 if seen_records.insert(hasher.finalize()) {
                     wtr.write_byte_record(&record)?;
+                    total_escritos += 1;
                 }
             }
         }
@@ -371,10 +461,20 @@ pub fn merge_files(config: &Config) -> SpedResult<()> {
         }
     }
 
-    println!();
-
     wtr.flush()?;
-    Ok(())
+    let tamanho_bytes = fs::metadata(&config.target)?.len();
+    let registros_dados = if config.arquivos_csv.is_empty() {
+        0
+    } else {
+        total_escritos.saturating_sub(1)
+    };
+    let duplicatas_removidas = total_lidos.saturating_sub(total_escritos);
+
+    Ok(MergeResumo {
+        registros_dados,
+        duplicatas_removidas,
+        tamanho_bytes,
+    })
 }
 
 #[cfg(test)]

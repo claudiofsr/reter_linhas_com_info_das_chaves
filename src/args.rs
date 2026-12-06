@@ -10,7 +10,12 @@ use crate::{CteComponents, REGEX_SEARCH_CSV, SpedError, SpedResult};
 
 // Estrutura para o Clap processar os argumentos da linha de comando
 #[derive(Parser, Debug)]
-#[command(author, version, about, long_about = None)]
+#[command(
+    author,
+    version,
+    about,
+    long_about = "Analisa chaves de 44 dígitos do SPED EFD Contribuições e cruza com os CSVs de Documentos Fiscais (NF-e / CT-e), aplicando transitividade via CT-es complementares e NF-es vinculadas."
+)]
 struct Arguments {
     /// Clear screen
     #[arg(short, long, default_value_t = false)]
@@ -56,9 +61,10 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn to_hash(&self, path: &Path) -> PathBuf {
+    pub fn temp_path(&self, path: &Path) -> PathBuf {
         let hash = blake3::hash(path.display().to_string().as_bytes());
-        PathBuf::from(format!("{}.tmp.{}", self.target.display(), hash))
+        let hex = hash.to_hex();
+        PathBuf::from(format!("{}.tmp.{}", self.target.display(), &hex[..16]))
     }
 }
 
@@ -67,15 +73,6 @@ pub fn get_config() -> SpedResult<Config> {
 
     // 1. Buscar arquivos CSV de NFes/CTes no diretório atual.
     let arquivos_csv = search_csv_files(Path::new("."))?;
-
-    // 3. Imprimir aqui (ou na main), mantendo a função de busca "pura"
-    if !arquivos_csv.is_empty() {
-        println!(" Arquivo(s) de NFe/CTe de formato CSV encontrado(s) no diretório atual:\n");
-        arquivos_csv.iter().enumerate().for_each(|(i, path)| {
-            println!("{:6}: {}", i + 1, path.display());
-        });
-        println!();
-    }
 
     // 4. Geração do Target (Funcional)
     let mut rng = rand::rng();
@@ -177,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn config_to_hash_gera_caminho_deterministico() {
+    fn config_temp_path_gera_caminho_deterministico() {
         let cfg = Config {
             clear: false,
             docs_keys: false,
@@ -191,9 +188,9 @@ mod tests {
             cte_components: CteComponents::default(),
         };
 
-        let h1 = cfg.to_hash(Path::new("a.csv"));
-        let h2 = cfg.to_hash(Path::new("a.csv"));
-        let h3 = cfg.to_hash(Path::new("b.csv"));
+        let h1 = cfg.temp_path(Path::new("a.csv"));
+        let h2 = cfg.temp_path(Path::new("a.csv"));
+        let h3 = cfg.temp_path(Path::new("b.csv"));
 
         assert!(h1.to_string_lossy().starts_with("/tmp/saida.csv.tmp."));
         assert_eq!(h1, h2);

@@ -2,7 +2,7 @@ use std::{collections::HashSet, fs};
 
 use super::*;
 use crate::{
-    extrair_chave_44, extrair_todas_chaves_44,
+    extrair_chave_44, extrair_todas_chaves_44, fmt_tamanho,
     test_common::{chave_ficticia_valida, mock_config, new_temp_dir},
 };
 
@@ -29,36 +29,6 @@ fn teste_extrair_chave_44_suporta_espacos_e_separadores() {
     assert_eq!(extrair_chave_44(&em_blocos), Some(valida.clone()));
     assert_eq!(extrair_chave_44(&com_tracos), Some(valida.clone()));
     assert_eq!(extrair_chave_44(&format!("{valida}, {valida}")), None);
-}
-
-#[test]
-fn teste_regressao_get_efd_info_com_chave_formatada_com_espacos() {
-    let (dir, _guard) = new_temp_dir("efd_espacos");
-    let efd_path = dir.join("efd_espacos.csv");
-
-    let headers: Vec<&str> = COLUNAS_EFD.iter().map(|&(_, v)| v).collect();
-    let idx_chave = headers
-        .iter()
-        .position(|&h| h == buscar_coluna(COLUNAS_EFD, "chave_documento").unwrap())
-        .unwrap();
-
-    let nfe_1 = chave_ficticia_valida("55", "777");
-    let nfe_formatada = nfe_1
-        .as_bytes()
-        .chunks(4)
-        .map(|c| std::str::from_utf8(c).unwrap())
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let mut row = vec!["x"; headers.len()];
-    row[idx_chave] = &nfe_formatada;
-
-    let conteudo = format!("{}\n{}\n", headers.join("|"), row.join("|"));
-    fs::write(&efd_path, conteudo).unwrap();
-
-    let cfg = mock_config(&dir, efd_path, vec![]);
-    let keys = get_efd_info(&cfg).unwrap();
-    assert_eq!(keys, HashSet::from([nfe_1]));
 }
 
 #[test]
@@ -105,7 +75,7 @@ fn teste_saneamento_chaves_invalidas_sem_panico() {
         curta.clone(),
     ]);
 
-    processar_saneamento_e_salvar_chaves_invalidas_em_dir(&mut keys, &dir).unwrap();
+    sanear_chaves_invalidas_em_dir(&mut keys, &dir).unwrap();
 
     assert!(keys.contains(&nfe_ok));
     assert!(keys.contains(&cte_ok));
@@ -143,9 +113,11 @@ fn teste_get_efd_info_e_validacao_colunas() {
     cfg.nfe_ctes
         .insert(nfe_1.clone(), HashSet::from([cte_rel.clone()]));
 
-    let keys = get_efd_info(&cfg).unwrap();
-    assert!(keys.contains(&nfe_1));
-    assert!(keys.contains(&cte_rel));
+    let efd = get_efd_info(&cfg).unwrap();
+    assert_eq!(efd.linhas_lidas, 1);
+    assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
+    assert!(efd.chaves_totais.contains(&nfe_1));
+    assert!(efd.chaves_totais.contains(&cte_rel));
 
     let efd_invalido = dir.join("efd_invalido.csv");
     fs::write(&efd_invalido, "ColA|ColB\n1|2\n").unwrap();
@@ -154,6 +126,37 @@ fn teste_get_efd_info_e_validacao_colunas() {
         get_efd_info(&cfg),
         Err(SpedError::MissingEssentialColumn { .. })
     ));
+}
+
+#[test]
+fn teste_regressao_get_efd_info_com_chave_formatada_com_espacos() {
+    let (dir, _guard) = new_temp_dir("efd_espacos");
+    let efd_path = dir.join("efd_espacos.csv");
+
+    let headers: Vec<&str> = COLUNAS_EFD.iter().map(|&(_, v)| v).collect();
+    let idx_chave = headers
+        .iter()
+        .position(|&h| h == buscar_coluna(COLUNAS_EFD, "chave_documento").unwrap())
+        .unwrap();
+
+    let nfe_1 = chave_ficticia_valida("55", "777");
+    let nfe_formatada = nfe_1
+        .as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let mut row = vec!["x"; headers.len()];
+    row[idx_chave] = &nfe_formatada;
+
+    let conteudo = format!("{}\n{}\n", headers.join("|"), row.join("|"));
+    fs::write(&efd_path, conteudo).unwrap();
+
+    let cfg = mock_config(&dir, efd_path, vec![]);
+    let efd = get_efd_info(&cfg).unwrap();
+    assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
+    assert_eq!(efd.chaves_totais, HashSet::from([nfe_1]));
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn teste_chaves_nao_encontradas_e_exportacao_em_blocos() {
     let presente = chave_ficticia_valida("55", "1");
     let keys_doc = HashSet::from([presente]);
 
-    let faltantes = imprimir_chaves_nao_encontradas(&keys_efd, &keys_doc);
+    let faltantes = imprimir_chaves_nao_encontradas(&keys_efd, &keys_efd, &keys_doc);
     assert_eq!(faltantes.len(), 904);
 
     let target_base = dir.join("ZZZ-000000-Saida.csv");
@@ -207,4 +210,11 @@ fn teste_fmt_milhares() {
     assert_eq!(fmt_milhares(999), "999");
     assert_eq!(fmt_milhares(1000), "1.000");
     assert_eq!(fmt_milhares(1_234_567), "1.234.567");
+}
+
+#[test]
+fn teste_fmt_tamanho() {
+    assert_eq!(fmt_tamanho(512), "512 B");
+    assert_eq!(fmt_tamanho(1536), "1.50 KB");
+    assert_eq!(fmt_tamanho(2 * 1024 * 1024), "2.00 MB");
 }

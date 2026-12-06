@@ -1,10 +1,7 @@
-/*
-O algoritmo do dígito verificador (DV) da chave de acesso da NF-e (Nota Fiscal Eletrônica)
-usa o método módulo 11, multiplicando os 43 primeiros dígitos da chave (da direita para a esquerda)
-por pesos de 2 a 9 (2, 3, 4, 5, 6, 7, 8, 9, 2, 3...) para somar os resultados e encontrar
-o resto da divisão por 11; o DV é 11 menos esse resto, sendo 0 se o resto for 0 ou 1,
-garantindo a integridade da chave.
-*/
+//! # Validação de Dígito Verificador (Módulo 11)
+//!
+//! Calcula e valida o dígito verificador (44º dígito) de chaves de acesso de NF-e e CT-e
+//! com pesos cíclicos de 2 a 9 da direita para a esquerda (regra da Receita Federal).
 
 /// Erro no Dígito Verificador
 #[derive(Debug, PartialEq, Eq)]

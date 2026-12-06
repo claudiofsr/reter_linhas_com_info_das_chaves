@@ -17,7 +17,7 @@ fn teste_regressao_cte_duplicado_preserva_todas_nfes() {
 
     fs::write(&path, format!("{cte_1};{nfe_a}\n{cte_1};{nfe_b}\n")).unwrap();
 
-    let mapa = ler_todas_as_nfes_deste_cte(&path).unwrap();
+    let mapa = carregar_mapa_cte_nfes(&path).unwrap();
     let nfes = mapa.get(&cte_1).unwrap();
     assert_eq!(nfes.len(), 2);
     assert!(nfes.contains(&nfe_a));
@@ -38,8 +38,8 @@ fn teste_transitividade_e_propagacao_cte_nfes() {
     fs::write(&p_nfes, format!("{cte_a};{nfe_1}\n")).unwrap();
     fs::write(&p_comp, format!("{cte_a};{cte_b}\n{cte_b};{cte_c}\n")).unwrap();
 
-    let mut cte_nfes = ler_todas_as_nfes_deste_cte(&p_nfes).unwrap();
-    let cte_comp = ler_chave_complementar_deste_cte(&p_comp).unwrap();
+    let mut cte_nfes = carregar_mapa_cte_nfes(&p_nfes).unwrap();
+    let cte_comp = carregar_grafo_cte_complementar(&p_comp).unwrap();
 
     let cte_components = CteComponents::from_adj(&cte_comp);
     cte_nfes.expand_nfes_por_componentes(&cte_components);
@@ -103,13 +103,18 @@ fn teste_regressao_read_csv_files_e_merge_multilinha_e_duplicatas() {
     let cfg = mock_config(&dir, dir.join("efd.csv"), vec![csv1.clone(), csv2.clone()]);
     let filter = HashSet::from([nfe_1.clone(), nfe_2.clone()]);
 
-    let encontradas = read_csv_files(&cfg, &filter).unwrap();
-    assert_eq!(encontradas, filter);
+    let docs = processar_arquivos_csv(&cfg, &filter).unwrap();
+    assert_eq!(docs.chaves_encontradas, filter);
+    assert_eq!(docs.total_itens_lidos, 4);
+    assert_eq!(docs.total_linhas_retidas, 3);
 
-    merge_files(&cfg).unwrap();
+    let merge = mesclar_arquivos_temporarios(&cfg).unwrap();
+    assert_eq!(merge.registros_dados, 2);
+    assert_eq!(merge.duplicatas_removidas, 1);
+    assert!(merge.tamanho_bytes > 0);
 
-    assert!(!cfg.to_hash(&csv1).exists());
-    assert!(!cfg.to_hash(&csv2).exists());
+    assert!(!cfg.temp_path(&csv1).exists());
+    assert!(!cfg.temp_path(&csv2).exists());
 
     let mut rdr = csv::ReaderBuilder::new()
         .delimiter(b';')
@@ -131,10 +136,10 @@ fn teste_read_csv_files_propaga_erro_coluna_ausente() {
     fs::write(&csv_ruim, "Col1;Col2\na;b\n").unwrap();
 
     let cfg = mock_config(&dir, dir.join("efd.csv"), vec![csv_ruim.clone()]);
-    let res = read_csv_files(&cfg, &HashSet::new());
+    let res = processar_arquivos_csv(&cfg, &HashSet::new());
 
     assert!(matches!(res, Err(SpedError::InvalidHeader { .. })));
-    assert!(!cfg.to_hash(&csv_ruim).exists());
+    assert!(!cfg.temp_path(&csv_ruim).exists());
 }
 
 #[test]
@@ -187,10 +192,11 @@ fn teste_process_csv_retencao_pela_coluna2() {
     let cfg = mock_config(&dir, dir.join("efd.csv"), vec![csv_path]);
     let filter = HashSet::from([nfe_alvo_1, nfe_alvo_2]);
 
-    let encontradas = read_csv_files(&cfg, &filter).unwrap();
-    assert!(encontradas.is_empty());
+    let docs = processar_arquivos_csv(&cfg, &filter).unwrap();
+    assert!(docs.chaves_encontradas.is_empty());
+    assert_eq!(docs.total_linhas_retidas, 2);
 
-    merge_files(&cfg).unwrap();
+    mesclar_arquivos_temporarios(&cfg).unwrap();
 
     let mut rdr = csv::ReaderBuilder::new()
         .delimiter(b';')
@@ -314,15 +320,15 @@ fn teste_regressao_read_csv_files_rejeita_ordem_ou_coluna_extra() {
         dir.join("efd.csv"),
         vec![csv_ok.clone(), csv_trocado.clone()],
     );
-    let res = read_csv_files(&cfg, &HashSet::new());
+    let res = processar_arquivos_csv(&cfg, &HashSet::new());
 
     assert!(matches!(
         res,
         Err(SpedError::InvalidHeader { ref detalhe, .. })
             if detalhe.contains("Ordem das colunas diverge na posição 1")
     ));
-    assert!(!cfg.to_hash(&csv_ok).exists());
-    assert!(!cfg.to_hash(&csv_trocado).exists());
+    assert!(!cfg.temp_path(&csv_ok).exists());
+    assert!(!cfg.temp_path(&csv_trocado).exists());
 }
 
 #[test]
@@ -349,11 +355,11 @@ fn teste_regressao_ler_cte_nfes_e_complementares_ignora_dv_invalido() {
     .unwrap();
     fs::write(&p_comp, format!("{cte_ok};{cte_ok2}\n{cte_ok};{cte_bad}\n")).unwrap();
 
-    let mapa_nfes = ler_todas_as_nfes_deste_cte(&p_nfes).unwrap();
+    let mapa_nfes = carregar_mapa_cte_nfes(&p_nfes).unwrap();
     assert_eq!(mapa_nfes.len(), 1);
     assert_eq!(mapa_nfes.get(&cte_ok).unwrap(), &HashSet::from([nfe_ok]));
 
-    let mapa_comp = ler_chave_complementar_deste_cte(&p_comp).unwrap();
+    let mapa_comp = carregar_grafo_cte_complementar(&p_comp).unwrap();
     assert_eq!(mapa_comp.len(), 2);
     assert_eq!(mapa_comp.get(&cte_ok).unwrap(), &HashSet::from([cte_ok2]));
     assert!(!mapa_comp.contains_key(&cte_bad));
@@ -371,7 +377,7 @@ fn teste_regressao_process_csv_rejeita_linha_com_colunas_desiguais() {
     fs::write(&csv_path, conteudo).unwrap();
 
     let cfg = mock_config(&dir, dir.join("efd.csv"), vec![csv_path.clone()]);
-    let res = read_csv_files(&cfg, &HashSet::new());
+    let res = processar_arquivos_csv(&cfg, &HashSet::new());
 
     assert!(matches!(
         res,
@@ -382,5 +388,5 @@ fn teste_regressao_process_csv_rejeita_linha_com_colunas_desiguais() {
             ..
         })
     ));
-    assert!(!cfg.to_hash(&csv_path).exists());
+    assert!(!cfg.temp_path(&csv_path).exists());
 }

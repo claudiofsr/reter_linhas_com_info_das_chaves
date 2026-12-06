@@ -1,3 +1,7 @@
+//! Leitura, saneamento de dígito verificador e cruzamento das chaves do SPED EFD Contribuições.
+//!
+//! Espera arquivo delimitado por `|` contendo as colunas obrigatórias definidas em `COLUNAS_EFD`.
+
 use std::{
     collections::{BTreeMap, HashSet},
     fs::{self, File},
@@ -14,6 +18,13 @@ use crate::{
     },
     validar_chave_acesso,
 };
+
+#[derive(Debug, Default)]
+pub struct EfdResumo {
+    pub linhas_lidas: usize,
+    pub chaves_diretas: HashSet<String>,
+    pub chaves_totais: HashSet<String>,
+}
 
 pub fn validar_colunas_efd(
     headers: &csv::StringRecord,
@@ -39,7 +50,7 @@ pub fn validar_colunas_efd(
     Ok(())
 }
 
-pub fn get_efd_info(config: &Config) -> SpedResult<HashSet<String>> {
+pub fn get_efd_info(config: &Config) -> SpedResult<EfdResumo> {
     let mut rdr = build_csv_reader(&config.efd_path, b'|')?;
     let headers = rdr.headers()?.clone();
 
@@ -57,27 +68,30 @@ pub fn get_efd_info(config: &Config) -> SpedResult<HashSet<String>> {
             tipo: TipoDeArquivo::EFDContrib,
         })?;
 
-    let mut keys_efd = HashSet::new();
+    let mut resumo = EfdResumo::default();
     let mut key_buf = [0u8; 44];
 
     for (idx, result) in rdr.records().enumerate() {
         let record =
             result.map_err(|e| SpedError::from_csv(e, config.efd_path.clone(), idx + 2))?;
+        resumo.linhas_lidas += 1;
 
         if let Some(content) = record.get(idx_chave)
             && let Some(chave) = extrair_chave_44_em_buf(content, &mut key_buf)
         {
-            add_correlated_keys_to_info(config, chave, &mut keys_efd);
-            if !keys_efd.contains(chave) {
-                keys_efd.insert(chave.to_string());
+            adicionar_chaves_correlacionadas(config, chave, &mut resumo.chaves_totais);
+            if !resumo.chaves_diretas.contains(chave) {
+                let owned = chave.to_string();
+                resumo.chaves_totais.insert(owned.clone());
+                resumo.chaves_diretas.insert(owned);
             }
         }
     }
 
-    Ok(keys_efd)
+    Ok(resumo)
 }
 
-fn add_correlated_keys_to_info(config: &Config, chave: &str, info: &mut HashSet<String>) {
+fn adicionar_chaves_correlacionadas(config: &Config, chave: &str, info: &mut HashSet<String>) {
     for mapa in [&config.nfe_ctes, &config.cte_nfes] {
         if let Some(itens) = mapa.get(chave) {
             info.extend(itens.iter().cloned());
@@ -91,34 +105,23 @@ fn add_correlated_keys_to_info(config: &Config, chave: &str, info: &mut HashSet<
     }
 }
 
-pub fn exibir_orientacoes_auditoria(_config: &Config) {
-    println!(
-        "\n 1.1 Foram analisadas as chaves NFe/CTe de 44 dígitos contidas na EFD Contribuições."
-    );
-
+pub fn exibir_orientacoes_auditoria() {
     let col1 = buscar_coluna(COLUNAS_DOC, "chave44_digitos").unwrap_or("N/D");
     let col2 = buscar_coluna(COLUNAS_DOC, "chave_de_acesso").unwrap_or("N/D");
 
-    println!("\n Nos Documentos Fiscais de NFe/CTe, há duas colunas principais:");
-    println!("  Coluna 1: '{col1}'");
-    println!("  Coluna 2: '{col2}'\n");
-
-    println!(" 1.2 Foram pesquisadas informações complementares (Transitividade):");
-    println!("  - Chaves complementares de CTes (transporte subcontratado).");
-    println!("  - NFes vinculadas a CTes com múltiplos documentos (DIVERSOS).");
-    println!("  - Estas chaves são obtidas via análise de XML ou chaves complementares.\n");
-
-    println!(" Serão adicionadas ao filtro as chaves onde:");
-    println!("  a) NFe está na Coluna 1 dos Docs Fiscais.");
-    println!("  b) NFe está na Coluna 2 (casos de CTe com uma única NFe).");
-    println!("  c) NFe vinculada a CTe (casos de múltiplos itens obtidos via XML).");
-    println!("  d) CTe original e CTe complementar (subcontratação).\n");
-
-    println!(" 2. Analisando chaves nos arquivos de Documentos Fiscais...\n");
+    println!("  Colunas de pesquisa nos Documentos Fiscais:");
+    println!("    Coluna 1 (chave própria)      : '{col1}'");
+    println!("    Coluna 2 (chave referenciada) : '{col2}'");
+    println!("  Critérios de retenção (transitividade aplicada):");
+    println!("    a) Chave presente na Coluna 1 dos Documentos Fiscais.");
+    println!("    b) Chave presente na Coluna 2 (CT-e com única NF-e).");
+    println!("    c) NF-e vinculada a CT-e com múltiplos documentos (DIVERSOS / XML).");
+    println!("    d) CT-e original e CT-e complementar (transporte subcontratado).\n");
 }
 
 pub fn imprimir_chaves_nao_encontradas(
     keys_efd: &HashSet<String>,
+    chaves_diretas: &HashSet<String>,
     keys_doc: &HashSet<String>,
 ) -> HashSet<String> {
     let mut chaves_nao_encontradas = HashSet::new();
@@ -136,13 +139,26 @@ pub fn imprimir_chaves_nao_encontradas(
             },
         );
 
+    if hash_seg.is_empty() {
+        println!("  Nenhuma chave na EFD Contribuições para cruzar.\n");
+        return chaves_nao_encontradas;
+    }
+
     let max_len = hash_seg
         .keys()
         .map(|codigo| get_modelo_documentos_fiscais(codigo).chars().count())
         .max()
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .max(9);
 
-    println!(" Chaves indicadas em EFD Contribuições e procuradas em Documentos Fiscais:");
+    println!(
+        "  {:<6} | {:<max_len$} | {:>10} | {:>10} | {:>9} | {:>9}",
+        "Modelo", "Documento", "EFD", "Docs", "Faltantes", "Cobertura"
+    );
+    println!(
+        "  {:-<6}-+-{:-<max_len$}-+-{:-<10}-+-{:-<10}-+-{:-<9}-+-{:-<9}",
+        "", "", "", "", "", ""
+    );
 
     for (codigo, chaves) in &hash_seg {
         let doc_nome = get_modelo_documentos_fiscais(codigo);
@@ -155,36 +171,40 @@ pub fn imprimir_chaves_nao_encontradas(
             .collect();
 
         let sum = faltantes.len();
+        let encontradas = num.saturating_sub(sum);
+        let cobertura_str = if sum == 0 {
+            "100.00%".to_string()
+        } else {
+            let pct = (encontradas as f64 / num as f64) * 100.0;
+            format!("{:.2}%", pct.min(99.99))
+        };
 
         chaves_nao_encontradas.extend(faltantes);
 
-        match sum {
-            0 => {
-                println!(
-                    " Número de chaves em EFD Contribuições (modelo {codigo} : {doc_nome:<max_len$}) = {:>9} sendo que todas foram encontradas nos Documentos Fiscais.",
-                    fmt_milhares(num),
-                );
-            }
-            1 => {
-                println!(
-                    " Número de chaves em EFD Contribuições (modelo {codigo} : {doc_nome:<max_len$}) = {:>9} das quais apenas {:>7} não foi encontrada nos Documentos Fiscais.",
-                    fmt_milhares(num),
-                    fmt_milhares(sum)
-                );
-            }
-            _ => {
-                println!(
-                    " Número de chaves em EFD Contribuições (modelo {codigo} : {doc_nome:<max_len$}) = {:>9} das quais {:>7} não foram encontradas nos Documentos Fiscais.",
-                    fmt_milhares(num),
-                    fmt_milhares(sum)
-                );
-            }
-        };
+        println!(
+            "  {:^6} | {:<max_len$} | {:>10} | {:>10} | {:>9} | {:>9}",
+            codigo,
+            doc_nome,
+            fmt_milhares(num),
+            fmt_milhares(encontradas),
+            fmt_milhares(sum),
+            cobertura_str,
+        );
     }
 
+    let faltantes_diretas = chaves_nao_encontradas
+        .iter()
+        .filter(|k| chaves_diretas.contains(*k))
+        .count();
+    let faltantes_corr = chaves_nao_encontradas
+        .len()
+        .saturating_sub(faltantes_diretas);
+
     println!(
-        "\n Número total de chaves NÃO encontradas em Documentos Fiscais: {}\n",
-        fmt_milhares(chaves_nao_encontradas.len())
+        "\n  Total NÃO encontradas: {} ({} direta(s) da EFD, {} correlacionada(s) por CT-e)\n",
+        fmt_milhares(chaves_nao_encontradas.len()),
+        fmt_milhares(faltantes_diretas),
+        fmt_milhares(faltantes_corr),
     );
 
     chaves_nao_encontradas
@@ -206,6 +226,7 @@ pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -
 
     sorted_chaves.sort_unstable();
 
+    let seta = concat!("-", "--", ">");
     for grupo_modelo in sorted_chaves.chunk_by(|a, b| a.0 == b.0) {
         let modelo_cod = grupo_modelo[0].0;
         let doc_nome = get_modelo_documentos_fiscais(modelo_cod);
@@ -214,7 +235,7 @@ pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -
             let offset = i * MAX_LINHAS;
             let file_path = format!("{}-{}-{:06}.txt", target_base.display(), doc_nome, offset);
 
-            println!(" ---> Novo arquivo de chaves faltantes: <{file_path}>");
+            println!("  {seta} Arquivo de chaves faltantes: <{file_path}>");
 
             let file = File::create(&file_path)?;
             let mut writer = BufWriter::new(file);
@@ -231,13 +252,11 @@ pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -
 }
 
 /// Valida, remove do conjunto e salva chaves inválidas em streaming para o disco.
-pub fn processar_saneamento_e_salvar_chaves_invalidas(
-    keys_doc: &mut HashSet<String>,
-) -> SpedResult<()> {
-    processar_saneamento_e_salvar_chaves_invalidas_em_dir(keys_doc, Path::new("."))
+pub fn sanear_chaves_invalidas(keys_doc: &mut HashSet<String>) -> SpedResult<()> {
+    sanear_chaves_invalidas_em_dir(keys_doc, Path::new("."))
 }
 
-pub fn processar_saneamento_e_salvar_chaves_invalidas_em_dir(
+pub fn sanear_chaves_invalidas_em_dir(
     keys_doc: &mut HashSet<String>,
     dir: &Path,
 ) -> SpedResult<()> {
@@ -287,7 +306,7 @@ pub fn processar_saneamento_e_salvar_chaves_invalidas_em_dir(
 
     if count_nfe == 0 && count_cte == 0 {
         println!(
-            " ✅ Integridade validada: Todas as chaves NFe/CTe possuem dígito verificador correto."
+            "  ✅ Integridade validada: Todas as chaves NF-e/CT-e possuem dígito verificador correto."
         );
     }
 
@@ -297,7 +316,7 @@ pub fn processar_saneamento_e_salvar_chaves_invalidas_em_dir(
 fn finalizar_auditoria_invalidas(count: usize, path: &Path, label: &str) -> SpedResult<()> {
     if count > 0 {
         println!(
-            " ❌ Detectadas {:>6} chaves de {label} inválidas. Relatório gerado em: <{}>",
+            "  ❌ Detectadas {:>6} chaves de {label} inválidas. Relatório: <{}>",
             fmt_milhares(count),
             path.display()
         );

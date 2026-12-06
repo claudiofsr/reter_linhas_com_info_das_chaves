@@ -2,12 +2,16 @@ use execution_time::ExecutionTime;
 use std::process::ExitCode;
 
 use reter_linhas_com_info_das_chaves::{
-    CteComponents, GraphExtension, SpedResult, clear_screen, exibir_orientacoes_auditoria,
-    exportar_chaves_faltantes, get_config, get_efd_info, imprimir_chaves_nao_encontradas,
-    imprimir_informacao_segregada, imprimir_versao_do_programa, ler_chave_complementar_deste_cte,
-    ler_todas_as_nfes_deste_cte, merge_files, processar_saneamento_e_salvar_chaves_invalidas,
-    read_csv_files,
+    CteComponents, GraphExtension, SpedResult, carregar_grafo_cte_complementar,
+    carregar_mapa_cte_nfes, clear_screen, exibir_orientacoes_auditoria, exportar_chaves_faltantes,
+    fmt_milhares, fmt_tamanho, get_config, get_efd_info, imprimir_chaves_nao_encontradas,
+    imprimir_informacao_segregada, imprimir_versao_do_programa, mesclar_arquivos_temporarios,
+    processar_arquivos_csv, sanear_chaves_invalidas,
 };
+
+const ARQUIVO_CTE_NFES: &str = "cte_nfes.txt";
+const ARQUIVO_CTE_COMPLEMENTAR: &str =
+    "transporte_subcontratado-chaves_complementares_dos_CTes.txt";
 
 fn main() -> ExitCode {
     if let Err(err) = run() {
@@ -20,68 +24,90 @@ fn main() -> ExitCode {
 fn run() -> SpedResult<()> {
     let timer = ExecutionTime::start();
 
-    // 1. Obter Configurações
     let mut config = get_config()?;
-
-    // 2. Setup inicial
     clear_screen(config.clear)?;
     imprimir_versao_do_programa();
 
-    // 3. Carregamento de Relacionamentos em paralelo
+    // [1/4] Arquivos de Entrada e Relacionamentos
+    println!("[1/4] Arquivos de Entrada e Relacionamentos\n");
+    println!("  CSVs de Documentos Fiscais encontrados:");
+    for (i, path) in config.arquivos_csv.iter().enumerate() {
+        println!("    [{:02}] {}", i + 1, path.display());
+    }
+    println!();
+
     let (res_cte_nfes, res_cte_comp) = rayon::join(
-        || ler_todas_as_nfes_deste_cte("cte_nfes.txt"),
-        || {
-            ler_chave_complementar_deste_cte(
-                "transporte_subcontratado-chaves_complementares_dos_CTes.txt",
-            )
-        },
+        || carregar_mapa_cte_nfes(ARQUIVO_CTE_NFES),
+        || carregar_grafo_cte_complementar(ARQUIVO_CTE_COMPLEMENTAR),
     );
     let mut cte_nfes = res_cte_nfes?;
     let cte_complementar = res_cte_comp?;
 
-    // 4. Componentes conexas via DSU (Union-Find) e propagação de NF-es em O(V)
     let cte_components = CteComponents::from_adj(&cte_complementar);
     cte_nfes.expand_nfes_por_componentes(&cte_components);
 
-    // 5. Índice invertido (NFe -> CTes) e injeção no Config
     config.nfe_ctes = cte_nfes.get_nfe_ctes();
     config.cte_nfes = cte_nfes;
     config.cte_components = cte_components;
 
     if config.verbose {
-        println!("{:#?}\n", config);
+        println!("{config:#?}\n");
     }
 
-    // 6. Processamento EFD
-    let mut keys_efd = get_efd_info(&config)?;
+    // [2/4] SPED EFD Contribuições
+    println!("\n[2/4] SPED EFD Contribuições\n");
+    println!("  Arquivo: {}", config.efd_path.display());
+
+    let mut efd = get_efd_info(&config)?;
+    sanear_chaves_invalidas(&mut efd.chaves_totais)?;
+    efd.chaves_diretas.retain(|k| efd.chaves_totais.contains(k));
+
+    let correlacionadas = efd
+        .chaves_totais
+        .len()
+        .saturating_sub(efd.chaves_diretas.len());
+    println!(
+        "  Linhas lidas: {} | Chaves diretas: {} | Correlacionadas (+CT-e/NF-e): +{} | Filtro total: {}\n",
+        fmt_milhares(efd.linhas_lidas),
+        fmt_milhares(efd.chaves_diretas.len()),
+        fmt_milhares(correlacionadas),
+        fmt_milhares(efd.chaves_totais.len()),
+    );
+    imprimir_informacao_segregada(&efd.chaves_totais, "EFD Contribuições", config.efd_keys);
+
+    // [3/4] Documentos Fiscais
+    println!("[3/4] Documentos Fiscais (NF-e / CT-e)\n");
+    exibir_orientacoes_auditoria();
+
+    let docs = processar_arquivos_csv(&config, &efd.chaves_totais)?;
+    let merge = mesclar_arquivos_temporarios(&config)?;
 
     println!(
-        "\nAnalisando o arquivo SPED EFD Contribuições: {:?}\n",
-        config.efd_path
+        "  Consolidado: <{}> | {} registros de dados | {} duplicata(s) removida(s) | {}\n",
+        config.target.display(),
+        fmt_milhares(merge.registros_dados),
+        fmt_milhares(merge.duplicatas_removidas),
+        fmt_tamanho(merge.tamanho_bytes),
+    );
+    imprimir_informacao_segregada(
+        &docs.chaves_encontradas,
+        "Documentos Fiscais",
+        config.docs_keys,
     );
 
-    // 7. Saneamento de Integridade
-    processar_saneamento_e_salvar_chaves_invalidas(&mut keys_efd)?;
-
-    // 8. Orientações e estatísticas da EFD
-    exibir_orientacoes_auditoria(&config);
-    imprimir_informacao_segregada(&keys_efd, "EFD Contribuições", config.efd_keys);
-
-    // 9. Processamento Documentos Fiscais (Paralelo)
-    let keys_doc = read_csv_files(&config, &keys_efd)?;
-
-    // 10. Consolidação
-    merge_files(&config)?;
-    imprimir_informacao_segregada(&keys_doc, "Documentos Fiscais", config.docs_keys);
-
-    // 11. Relatório Final de Ausências
-    let chaves_faltantes = imprimir_chaves_nao_encontradas(&keys_efd, &keys_doc);
+    // [4/4] Cruzamento e Resultado Final
+    println!("[4/4] Cruzamento e Resultado Final\n");
+    let chaves_faltantes = imprimir_chaves_nao_encontradas(
+        &efd.chaves_totais,
+        &efd.chaves_diretas,
+        &docs.chaves_encontradas,
+    );
 
     if !chaves_faltantes.is_empty() {
         exportar_chaves_faltantes(&chaves_faltantes, &config.target)?;
     }
 
-    println!(" Auditoria concluída com sucesso.\n");
+    println!("\nAuditoria concluída com sucesso.\n");
     timer.print_elapsed_time();
 
     Ok(())
