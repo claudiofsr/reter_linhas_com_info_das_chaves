@@ -26,13 +26,6 @@ pub enum SpedError {
     #[error("Erro no processamento CSV: {0}")]
     Csv(#[from] csv::Error),
 
-    #[error(
-        "Arquivo EFD não definido ou inválido!\n\
-        Exemplo:\n\
-        reter_linhas_com_info_das_chaves -e 'Info do Contribuinte EFD Contribuicoes.csv'"
-    )]
-    EfdFileNotFound,
-
     #[error("Cabeçalho CSV inválido em {arquivo:?}: {detalhe}")]
     InvalidHeader { arquivo: PathBuf, detalhe: String },
 
@@ -54,7 +47,7 @@ pub enum SpedError {
     MissingEssentialColumn {
         arquivo: PathBuf,
         coluna: String,
-        tipo: crate::sped_efd::TipoDeArquivo,
+        tipo: crate::TipoDeArquivo,
     },
 
     #[error("NFes/CTes CSV files not found in directory!")]

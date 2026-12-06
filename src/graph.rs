@@ -10,7 +10,7 @@ use std::{
 
 /// Estrutura Disjoint-Set Union (DSU / Union-Find) com compressão iterativa de caminho
 /// e união por rank para identificação de componentes conexas em `O(V + E * α(V))`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct DisjointSet {
     parent: Vec<usize>,
     rank: Vec<u8>,
@@ -18,11 +18,11 @@ struct DisjointSet {
 
 impl DisjointSet {
     #[inline]
-    fn new(size: usize) -> Self {
-        Self {
-            parent: (0..size).collect(),
-            rank: vec![0; size],
-        }
+    fn make_set(&mut self) -> usize {
+        let id = self.parent.len();
+        self.parent.push(id);
+        self.rank.push(0);
+        id
     }
 
     fn find(&mut self, i: usize) -> usize {
@@ -101,11 +101,12 @@ impl CteComponents {
             s: &'a str,
             key_to_id: &mut HashMap<&'a str, usize>,
             id_to_key: &mut Vec<&'a str>,
+            dsu: &mut DisjointSet,
         ) -> usize {
             if let Some(&id) = key_to_id.get(s) {
                 id
             } else {
-                let id = id_to_key.len();
+                let id = dsu.make_set();
                 key_to_id.insert(s, id);
                 id_to_key.push(s);
                 id
@@ -114,15 +115,13 @@ impl CteComponents {
 
         let mut key_to_id: HashMap<&'a str, usize> = HashMap::new();
         let mut id_to_key: Vec<&'a str> = Vec::new();
-        let mut edges: Vec<(usize, usize)> = Vec::new();
+        let mut dsu = DisjointSet::default();
 
         for (u_key, neighbors) in adj {
-            let u = intern(u_key.as_ref(), &mut key_to_id, &mut id_to_key);
+            let u = intern(u_key.as_ref(), &mut key_to_id, &mut id_to_key, &mut dsu);
             for v_key in neighbors {
-                let v = intern(v_key.as_ref(), &mut key_to_id, &mut id_to_key);
-                if u != v {
-                    edges.push((u, v));
-                }
+                let v = intern(v_key.as_ref(), &mut key_to_id, &mut id_to_key, &mut dsu);
+                dsu.union(u, v);
             }
         }
 
@@ -130,17 +129,9 @@ impl CteComponents {
             return Self::default();
         }
 
-        let mut dsu = DisjointSet::new(id_to_key.len());
-        for (u, v) in edges {
-            dsu.union(u, v);
-        }
-
-        let mut groups: HashMap<usize, Vec<String>> = HashMap::new();
+        let mut groups: HashMap<usize, Vec<&'a str>> = HashMap::new();
         for (id, &key) in id_to_key.iter().enumerate() {
-            groups
-                .entry(dsu.find(id))
-                .or_default()
-                .push(key.to_string());
+            groups.entry(dsu.find(id)).or_default().push(key);
         }
 
         let mut cte_to_comp = HashMap::new();
@@ -149,13 +140,17 @@ impl CteComponents {
             if members.len() <= 1 {
                 continue;
             }
-            members.sort();
-            members.dedup();
+            members.sort_unstable();
             let comp_id = components.len();
-            for m in &members {
-                cte_to_comp.insert(m.clone(), comp_id);
-            }
-            components.push(members);
+            let owned_members: Vec<String> = members
+                .into_iter()
+                .map(|m| {
+                    let s = m.to_string();
+                    cte_to_comp.insert(s.clone(), comp_id);
+                    s
+                })
+                .collect();
+            components.push(owned_members);
         }
 
         Self {

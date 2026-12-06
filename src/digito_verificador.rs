@@ -21,48 +21,38 @@ pub enum DVError {
 /// - Zero alocação de memória (não cria Vec ou Strings temporárias).
 /// - Short-circuiting: para no primeiro erro encontrado.
 pub fn calcular_dv(corpo: &str) -> Result<u32, DVError> {
-    // Validação rigorosa de tamanho para o cálculo
     if corpo.len() != 43 {
         return Err(DVError::TamanhoInvalido);
     }
 
-    // Algoritmo Módulo 11 (Pesos de 2 a 9 da direita para a esquerda)
-    // try_fold é a forma idiomática de reduzir um iterador que pode falhar
     let soma = corpo
-        .chars()
-        .rev() // Começa da direita (posição 43) para a esquerda
+        .bytes()
+        .rev()
         .enumerate()
-        .try_fold(0u32, |acc, (i, c)| {
-            let digito = c.to_digit(10).ok_or(DVError::CaractereInvalido)?;
-            let peso = (i as u32 % 8) + 2; // Ciclo 2, 3, 4, 5, 6, 7, 8, 9...
+        .try_fold(0u32, |acc, (i, b)| {
+            if !b.is_ascii_digit() {
+                return Err(DVError::CaractereInvalido);
+            }
+            let digito = u32::from(b - b'0');
+            let peso = (i as u32 % 8) + 2;
             Ok(acc + (digito * peso))
         })?;
 
     let resto = soma % 11;
-
-    // Regra da Receita Federal: Se resto é 0 ou 1, DV é 0. Senão, 11 - resto.
     Ok(if resto < 2 { 0 } else { 11 - resto })
 }
 
 /// Valida a integridade de uma Chave de Acesso de NFe ou CTe (44 dígitos).
 pub fn validar_chave_acesso(chave: &str) -> Result<(), DVError> {
-    // 1. Garante exatamente 44 bytes e que todos os caracteres são dígitos numéricos ASCII ('0'..='9')
     if chave.len() != 44 || !chave.bytes().all(|b| b.is_ascii_digit()) {
         return Err(DVError::FormatoInvalido);
     }
 
-    // 2. Fatiamento 100% seguro (O(1)) garantido sem panics.
-    // Se a chave for menor que 43 caracteres, retorna um erro controlado
-    let (corpo, dv_informado_str) = chave.split_at_checked(43).ok_or(DVError::TamanhoInvalido)?;
+    let Some((corpo, dv_str)) = chave.split_at_checked(43) else {
+        return Err(DVError::TamanhoInvalido);
+    };
 
-    // Converte o último dígito da string para u32 para comparação
-    let dv_informado = dv_informado_str
-        .chars()
-        .next()
-        .and_then(|c| c.to_digit(10))
-        .ok_or(DVError::CaractereInvalido)?;
-
-    // Calcula o DV esperado com base nos primeiros 43 dígitos
+    let dv_informado = u32::from(dv_str.as_bytes()[0] - b'0');
     let dv_calculado = calcular_dv(corpo)?;
 
     if dv_calculado == dv_informado {
@@ -144,6 +134,20 @@ mod tests_digito_verificador {
         assert_eq!(
             validar_chave_acesso(chave_corrompida),
             Err(DVError::DigitoVerificadorIncorreto)
+        );
+    }
+
+    #[test]
+    fn test_rejeita_utf8_multibyte() {
+        let corpo_multibyte = format!("{}é", &CHAVE_NFE_VALIDA[..41]);
+        assert_eq!(
+            calcular_dv(&corpo_multibyte),
+            Err(DVError::CaractereInvalido)
+        );
+        let chave_multibyte = format!("{}é", &CHAVE_NFE_VALIDA[..42]);
+        assert_eq!(
+            validar_chave_acesso(&chave_multibyte),
+            Err(DVError::FormatoInvalido)
         );
     }
 }

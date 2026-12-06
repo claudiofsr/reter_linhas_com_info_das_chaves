@@ -24,6 +24,5 @@ pub static REGEX_SEARCH_CSV: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-// Regex para limpeza e extração de chaves
+// Regex para normalização de espaços múltiplos em campos CSV
 pub static RE_MULTISPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}").unwrap());
-pub static RE_CHAVE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{44}\b").unwrap());

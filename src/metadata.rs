@@ -1,6 +1,3 @@
-use std::collections::HashMap;
-use std::sync::LazyLock;
-
 // --- Tabelas de Referência ---
 
 /// Modelos de Documentos Fiscais - Tabela 4.1.1
@@ -49,68 +46,66 @@ pub fn get_modelo_documentos_fiscais(codigo: &str) -> &'static str {
     }
 }
 
-// Mapeamento estático para colunas EFD
-pub static COLUNAS_EFD: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    HashMap::from([
-        ("num_linha", "Linhas"),
-        ("efd_file", "Arquivo da EFD Contribuições"),
-        ("efd_line", "Nº da Linha da EFD"),
-        (
-            "cnpj_contribuinte",
-            "CNPJ dos Estabelecimentos do Contribuinte",
-        ),
-        ("nome_contribuinte", "Nome do Contribuinte"),
-        ("periodo_apuracao", "Período de Apuração"),
-        ("periodo_apuracao_ano", "Ano do Período de Apuração"),
-        ("periodo_apuracao_tri", "Trimestre do Período de Apuração"),
-        ("periodo_apuracao_mes", "Mês do Período de Apuração"),
-        ("tipo_de_operacao", "Tipo de Operação"),
-        ("tipo_de_credito", "Tipo de Crédito"),
-        ("registro_bloco", "Registro"),
-        ("codigo_cst", "Código de Situação Tributária (CST)"),
-        (
-            "codigo_cfop",
-            "Código Fiscal de Operações e Prestações (CFOP)",
-        ),
-        ("natureza_bc", "Natureza da Base de Cálculo dos Créditos"),
-        ("cnpj_participante", "CNPJ do Participante"),
-        ("cpf_participante", "CPF do Participante"),
-        ("nome_participante", "Nome do Participante"),
-        ("num_doc_fiscal", "Nº do Documento Fiscal"),
-        ("chave_documento", "Chave do Documento"),
-        ("modelo_doc_fiscal", "Modelo do Documento Fiscal"),
-        ("num_item", "Nº do Item do Documento Fiscal"),
-        ("data_emissao_nota", "Data da Emissão do Documento Fiscal"),
-        (
-            "data_lancamento",
-            "Data da Entrada / Aquisição / Execução ou da Saída / Prestação / Conclusão",
-        ),
-        ("tipo_do_item", "Tipo do Item"),
-        ("descricao_do_item", "Descrição do Item"),
-        ("codigo_ncm", "Código NCM"),
-        (
-            "escrituracao_contabil",
-            "Escrituração Contábil: Nome da Conta",
-        ),
-        (
-            "info_complem_doc_fiscal",
-            "Informação Complementar do Documento Fiscal",
-        ),
-        ("valor_do_item", "Valor Total do Item"),
-        (
-            "valor_bc_contrib",
-            "Valor da Base de Cálculo das Contribuições",
-        ),
-        ("aliq_pis", "Alíquota de PIS/PASEP (em percentual)"),
-        ("aliq_cofins", "Alíquota de COFINS (em percentual)"),
-        ("valor_de_pis", "Valor de PIS/PASEP"),
-        ("valor_de_cofins", "Valor de COFINS"),
-        ("valor_de_iss", "Valor de ISS"),
-        ("valor_bc_icms", "Valor da Base de Cálculo de ICMS"),
-        ("aliq_icms", "Alíquota de ICMS (em percentual)"),
-        ("valor_de_icms", "Valor de ICMS"),
-    ])
-});
+// Mapeamento estático ordenado para colunas EFD
+pub const COLUNAS_EFD: &[(&str, &str)] = &[
+    ("num_linha", "Linhas"),
+    ("efd_file", "Arquivo da EFD Contribuições"),
+    ("efd_line", "Nº da Linha da EFD"),
+    (
+        "cnpj_contribuinte",
+        "CNPJ dos Estabelecimentos do Contribuinte",
+    ),
+    ("nome_contribuinte", "Nome do Contribuinte"),
+    ("periodo_apuracao", "Período de Apuração"),
+    ("periodo_apuracao_ano", "Ano do Período de Apuração"),
+    ("periodo_apuracao_tri", "Trimestre do Período de Apuração"),
+    ("periodo_apuracao_mes", "Mês do Período de Apuração"),
+    ("tipo_de_operacao", "Tipo de Operação"),
+    ("tipo_de_credito", "Tipo de Crédito"),
+    ("registro_bloco", "Registro"),
+    ("codigo_cst", "Código de Situação Tributária (CST)"),
+    (
+        "codigo_cfop",
+        "Código Fiscal de Operações e Prestações (CFOP)",
+    ),
+    ("natureza_bc", "Natureza da Base de Cálculo dos Créditos"),
+    ("cnpj_participante", "CNPJ do Participante"),
+    ("cpf_participante", "CPF do Participante"),
+    ("nome_participante", "Nome do Participante"),
+    ("num_doc_fiscal", "Nº do Documento Fiscal"),
+    ("chave_documento", "Chave do Documento"),
+    ("modelo_doc_fiscal", "Modelo do Documento Fiscal"),
+    ("num_item", "Nº do Item do Documento Fiscal"),
+    ("data_emissao_nota", "Data da Emissão do Documento Fiscal"),
+    (
+        "data_lancamento",
+        "Data da Entrada / Aquisição / Execução ou da Saída / Prestação / Conclusão",
+    ),
+    ("tipo_do_item", "Tipo do Item"),
+    ("descricao_do_item", "Descrição do Item"),
+    ("codigo_ncm", "Código NCM"),
+    (
+        "escrituracao_contabil",
+        "Escrituração Contábil: Nome da Conta",
+    ),
+    (
+        "info_complem_doc_fiscal",
+        "Informação Complementar do Documento Fiscal",
+    ),
+    ("valor_do_item", "Valor Total do Item"),
+    (
+        "valor_bc_contrib",
+        "Valor da Base de Cálculo das Contribuições",
+    ),
+    ("aliq_pis", "Alíquota de PIS/PASEP (em percentual)"),
+    ("aliq_cofins", "Alíquota de COFINS (em percentual)"),
+    ("valor_de_pis", "Valor de PIS/PASEP"),
+    ("valor_de_cofins", "Valor de COFINS"),
+    ("valor_de_iss", "Valor de ISS"),
+    ("valor_bc_icms", "Valor da Base de Cálculo de ICMS"),
+    ("aliq_icms", "Alíquota de ICMS (em percentual)"),
+    ("valor_de_icms", "Valor de ICMS"),
+];
 
 // Mapeamento estático ordenado para colunas DOC (preserva a ordem exata esperada no CSV)
 pub const COLUNAS_DOC: &[(&str, &str)] = &[
@@ -280,7 +275,10 @@ pub const COLUNAS_DOC: &[(&str, &str)] = &[
     ),
 ];
 
-/// Busca o nome da coluna de documento fiscal pela chave interna.
-pub fn coluna_doc(colunas: &[(&'static str, &'static str)], chave: &str) -> Option<&'static str> {
+/// Busca o nome da coluna pela chave interna em mapeamentos estáticos de colunas.
+pub fn buscar_coluna(
+    colunas: &[(&'static str, &'static str)],
+    chave: &str,
+) -> Option<&'static str> {
     colunas.iter().find(|&&(k, _)| k == chave).map(|&(_, v)| v)
 }

@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{COLUNAS_DOC, COLUNAS_EFD, CteComponents, REGEX_SEARCH_CSV, SpedError, SpedResult};
+use crate::{CteComponents, REGEX_SEARCH_CSV, SpedError, SpedResult};
 
 // Estrutura para o Clap processar os argumentos da linha de comando
 #[derive(Parser, Debug)]
@@ -29,8 +29,8 @@ struct Arguments {
     /// Arquivo esperado:
     ///
     /// - `Info do Contribuinte EFD Contribuicoes.csv`
-    #[arg(short, long, required = true)]
-    efd_path: Option<PathBuf>,
+    #[arg(short, long)]
+    efd_path: PathBuf,
 
     /// Ativar modo detalhado (verbose)
     #[arg(short, long, default_value_t = false)]
@@ -49,9 +49,6 @@ pub struct Config {
     pub arquivos_csv: Vec<PathBuf>,
 
     pub target: PathBuf,
-    // Referências para os mapeamentos estáticos de colunas
-    pub colunas_efd: &'static HashMap<&'static str, &'static str>,
-    pub colunas_doc: &'static [(&'static str, &'static str)],
 
     pub nfe_ctes: HashMap<String, HashSet<String>>,
     pub cte_nfes: HashMap<String, HashSet<String>>,
@@ -59,20 +56,16 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn to_hash(&self, path: &Path) -> String {
+    pub fn to_hash(&self, path: &Path) -> PathBuf {
         let hash = blake3::hash(path.display().to_string().as_bytes());
-        format!("{}.tmp.{}", self.target.display(), hash)
+        PathBuf::from(format!("{}.tmp.{}", self.target.display(), hash))
     }
 }
 
 pub fn get_config() -> SpedResult<Config> {
     let args = Arguments::parse();
 
-    // 1. Extração funcional: Converte Option<PathBuf> em PathBuf ou retorna erro
-    // Como o Clap já exige 'required = true', este erro só ocorreria em casos extremos.
-    let efd_path = args.efd_path.ok_or(SpedError::EfdFileNotFound)?;
-
-    // 2. Buscar arquivos CSV de NFes/CTes no diretório atual.
+    // 1. Buscar arquivos CSV de NFes/CTes no diretório atual.
     let arquivos_csv = search_csv_files(Path::new("."))?;
 
     // 3. Imprimir aqui (ou na main), mantendo a função de busca "pura"
@@ -95,13 +88,10 @@ pub fn get_config() -> SpedResult<Config> {
         clear: args.clear,
         docs_keys: args.docs_keys,
         efd_keys: args.efd_keys,
-        efd_path,
+        efd_path: args.efd_path,
         verbose: args.verbose,
         arquivos_csv,
         target: PathBuf::from(&file_name),
-        // Apenas atribuímos as referências estáticas
-        colunas_efd: &COLUNAS_EFD,
-        colunas_doc: COLUNAS_DOC,
         nfe_ctes: HashMap::new(),
         cte_nfes: HashMap::new(),
         cte_components: CteComponents::default(),
@@ -196,8 +186,6 @@ mod tests {
             verbose: false,
             arquivos_csv: vec![],
             target: PathBuf::from("/tmp/saida.csv"),
-            colunas_efd: &COLUNAS_EFD,
-            colunas_doc: COLUNAS_DOC,
             nfe_ctes: HashMap::new(),
             cte_nfes: HashMap::new(),
             cte_components: CteComponents::default(),
@@ -207,7 +195,7 @@ mod tests {
         let h2 = cfg.to_hash(Path::new("a.csv"));
         let h3 = cfg.to_hash(Path::new("b.csv"));
 
-        assert!(h1.starts_with("/tmp/saida.csv.tmp."));
+        assert!(h1.to_string_lossy().starts_with("/tmp/saida.csv.tmp."));
         assert_eq!(h1, h2);
         assert_ne!(h1, h3);
     }

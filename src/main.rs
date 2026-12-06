@@ -1,5 +1,5 @@
 use execution_time::ExecutionTime;
-use std::process;
+use std::process::ExitCode;
 
 use reter_linhas_com_info_das_chaves::{
     CteComponents, GraphExtension, SpedResult, clear_screen, exibir_orientacoes_auditoria,
@@ -9,11 +9,12 @@ use reter_linhas_com_info_das_chaves::{
     read_csv_files,
 };
 
-fn main() {
+fn main() -> ExitCode {
     if let Err(err) = run() {
         eprintln!("\n[ERRO CRÍTICO]: {err}");
-        process::exit(1);
+        return ExitCode::FAILURE;
     }
+    ExitCode::SUCCESS
 }
 
 fn run() -> SpedResult<()> {
