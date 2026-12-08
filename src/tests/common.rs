@@ -1,11 +1,10 @@
 use std::{
-    collections::HashMap,
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use crate::{COLUNAS_DOC, COLUNAS_EFD, Config, CteComponents, buscar_coluna, calcular_dv};
+use crate::{COLUNAS_DOC, COLUNAS_EFD, Config, buscar_coluna, calcular_dv};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -34,9 +33,6 @@ pub fn mock_config(dir: &Path, efd_path: PathBuf, arquivos_csv: Vec<PathBuf>) ->
         verbose: false,
         arquivos_csv,
         target: dir.join("ZZZ-000000-Resultado.csv"),
-        nfe_ctes: HashMap::new(),
-        cte_nfes: HashMap::new(),
-        cte_components: CteComponents::default(),
     }
 }
 

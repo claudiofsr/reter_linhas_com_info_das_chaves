@@ -50,7 +50,11 @@ pub enum SpedError {
         tipo: crate::TipoDeArquivo,
     },
 
-    #[error("NFes/CTes CSV files not found in directory!")]
+    #[error(
+        "Nenhum CSV de Documentos Fiscais encontrado no diretório (esperado: {} e/ou {})!",
+        crate::ARQUIVO_CTES,
+        crate::ARQUIVO_NFES
+    )]
     NoCSVFilesFound,
 }
 

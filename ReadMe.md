@@ -128,7 +128,7 @@ O programa imprime cada etapa, de `[1/4]` a `[4/4]`.
 * *correlacionadas*: as trazidas pelo grafo;
 * *filtro total*: a soma das duas.
 
-**[3/4] Documentos Fiscais.** Lê os CSVs em paralelo (`rayon`), retém as linhas pela regra da seção 6, normaliza espaços múltiplos, preserva campos multilinha e consolida tudo num único CSV, sem duplicatas (hash BLAKE3).
+**[3/4] Documentos Fiscais.** Lê os CSVs em paralelo (`rayon`), retém as linhas pela regra da seção 6, copia cada campo **sem alterá-lo** (a limpeza de espaços é feita pelo `read-xml --clean-spaces`) e consolida tudo num único CSV, sem duplicatas (hash BLAKE3). O CSV consolidado nunca sobrescreve um arquivo existente.
 
 **[4/4] Cruzamento e resultado final.** Compara o filtro com as chaves encontradas, mostra a cobertura por modelo e grava as chaves faltantes em arquivos `.txt`.
 
@@ -205,13 +205,13 @@ Execute o programa na pasta onde estão `documentos_fiscais-ctes.csv` e/ou `docu
 * `src/args.rs`: CLI (`clap`), `Config` e descoberta dos CSVs.
 * `src/metadata.rs`: modelos fiscais, `COLUNAS_EFD` e `COLUNAS_DOC`.
 * `src/digito_verificador.rs`: Módulo 11 sobre bytes ASCII.
-* `src/graph.rs`: Union-Find (`CteComponents`) e propagação CT-e ↔ NF-e.
+* `src/graph.rs`: Union-Find (`CteComponents`), propagação CT-e ↔ NF-e e `Grafo`, as correlações prontas para consulta.
 * `src/sped_efd.rs`: leitura da EFD, saneamento, cruzamento e exportação dos faltantes.
 * `src/docs_fiscais.rs`: correlações das colunas 1 e 2, leitura paralela, validação de cabeçalho e merge BLAKE3.
 * `src/utils.rs`: extração de chaves sem alocação, I/O e formatação.
 * `src/regex.rs`: normalização de espaços múltiplos.
 * `src/error.rs`: erros estruturados (`thiserror`).
-* `src/tests/`: `common.rs`, `sped_efd_tests.rs`, `docs_fiscais_tests.rs`, `utils_tests.rs` e `layouts_reais_tests.rs`.
+* `src/tests/`: `common.rs`, `sped_efd_tests.rs`, `grafo_tests.rs`, `docs_fiscais_tests.rs`, `utils_tests.rs` e `layouts_reais_tests.rs`.
 
 ## 11. Testes, qualidade e privacidade
 
@@ -221,6 +221,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+* Um teste de propriedades compara o grafo com uma busca ingênua em 300 grafos aleatórios, o que impede regressões no cálculo das componentes.
 * Os testes cobrem os layouts reais da EFD e dos Documentos Fiscais (NF-e, CT-e e outros modelos), as regras de correlação, a retenção e os casos de regressão.
 * **Todos os dados de teste são fictícios**: nenhuma chave, CNPJ ou nome real vai para o repositório.
 * Os CSVs e os `.txt` gerados em auditorias reais **contêm chaves de documentos reais**. Não os versione.

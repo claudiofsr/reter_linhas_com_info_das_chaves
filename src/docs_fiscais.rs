@@ -5,15 +5,15 @@
 
 use rayon::prelude::*;
 use std::{
-    collections::{HashMap, HashSet},
-    fs::{self, File},
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
     io::BufWriter,
     ops::ControlFlow,
     path::{Path, PathBuf},
 };
 
 use crate::{
-    ARQUIVO_CTES, COLUNAS_DOC, Config, RE_MULTISPACE, SpedError, SpedResult, TipoDeArquivo,
+    ARQUIVO_CTES, COLUNAS_DOC, Config, MapaChaves, SpedError, SpedResult, TipoDeArquivo,
     buscar_coluna, fmt_milhares,
     utils::{
         abrir_bufreader, build_csv_reader, chave_valida_modelo, contem_chave_no_filtro,
@@ -21,9 +21,6 @@ use crate::{
         validar_cabecalho_basico, visitar_chaves_44,
     },
 };
-
-/// Mapa de relações entre chaves de CT-e e NF-es/CT-es correlacionados.
-pub type MapaChaves = HashMap<String, HashSet<String>>;
 
 #[derive(Debug)]
 pub struct CsvArquivoStats {
@@ -306,7 +303,6 @@ fn process_single_csv(
     }
 
     let mut record = csv::StringRecord::new();
-    let mut out_record = csv::ByteRecord::new();
     let mut found_in_file = HashSet::new();
     let mut key_buf = [0u8; 44];
     let mut count = 0usize;
@@ -334,18 +330,7 @@ fn process_single_csv(
             {
                 found_in_file.insert(k1.to_string());
             }
-            out_record.clear();
-
-            for field in record.iter() {
-                if field.contains("  ") {
-                    let normalized = RE_MULTISPACE.replace_all(field, " ");
-                    out_record.push_field(normalized.as_bytes());
-                } else {
-                    out_record.push_field(field.as_bytes());
-                }
-            }
-
-            wtr.write_byte_record(&out_record)?;
+            wtr.write_byte_record(record.as_byte_record())?;
         }
     }
 
@@ -363,7 +348,10 @@ fn process_single_csv(
 pub fn mesclar_arquivos_temporarios(config: &Config) -> SpedResult<MergeResumo> {
     let _cleanup = TempFilesCleanup(config);
 
-    let final_file = File::create(&config.target)?;
+    let final_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&config.target)?;
     let mut wtr = csv::WriterBuilder::new()
         .delimiter(b';')
         .has_headers(false)

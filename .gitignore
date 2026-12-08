@@ -1,5 +1,8 @@
 /target
 *.csv
 *.txt
-ZZZ-.*
+ZZZ-*
 fix*.py
+*.xml
+*.zip
+*.xlsx

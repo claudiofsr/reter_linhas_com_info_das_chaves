@@ -4,13 +4,12 @@ mod docs_fiscais;
 mod error;
 mod graph;
 mod metadata;
-mod regex;
 mod sped_efd;
 mod utils;
 
 pub use self::{
-    args::*, digito_verificador::*, docs_fiscais::*, error::*, graph::*, metadata::*, regex::*,
-    sped_efd::*, utils::*,
+    args::*, digito_verificador::*, docs_fiscais::*, error::*, graph::*, metadata::*, sped_efd::*,
+    utils::*,
 };
 
 #[cfg(test)]

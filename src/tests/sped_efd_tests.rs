@@ -2,7 +2,7 @@ use std::{collections::HashSet, fs};
 
 use super::*;
 use crate::{
-    extrair_chave_44, extrair_todas_chaves_44, fmt_tamanho,
+    Grafo, MapaChaves, extrair_chave_44, fmt_tamanho,
     test_common::{chave_ficticia_valida, mock_config, new_temp_dir},
 };
 
@@ -29,31 +29,6 @@ fn teste_extrair_chave_44_suporta_espacos_e_separadores() {
     assert_eq!(extrair_chave_44(&em_blocos), Some(valida.clone()));
     assert_eq!(extrair_chave_44(&com_tracos), Some(valida.clone()));
     assert_eq!(extrair_chave_44(&format!("{valida}, {valida}")), None);
-}
-
-#[test]
-fn teste_extrair_todas_chaves_44_com_e_sem_apostrofos_e_diversos() {
-    let k1 = chave_ficticia_valida("55", "10");
-    let k2 = chave_ficticia_valida("57", "20");
-
-    assert_eq!(
-        extrair_todas_chaves_44(&format!("'{k1}'")),
-        vec![k1.as_str()]
-    );
-    assert_eq!(extrair_todas_chaves_44(&k1), vec![k1.as_str()]);
-    assert_eq!(
-        extrair_todas_chaves_44(&format!("{k1}, {k2}")),
-        vec![k1.as_str(), k2.as_str()]
-    );
-    assert_eq!(
-        extrair_todas_chaves_44(&format!("'{k1}','{k2}'")),
-        vec![k1.as_str(), k2.as_str()]
-    );
-
-    assert!(extrair_todas_chaves_44("diversos").is_empty());
-    assert!(extrair_todas_chaves_44("*diversos*").is_empty());
-    assert!(extrair_todas_chaves_44("<N/D>").is_empty());
-    assert!(extrair_todas_chaves_44(&format!("{k1}9")).is_empty());
 }
 
 #[test]
@@ -110,10 +85,12 @@ fn teste_get_efd_info_e_validacao_colunas() {
     fs::write(&efd_path, conteudo).unwrap();
 
     let mut cfg = mock_config(&dir, efd_path, vec![]);
-    cfg.nfe_ctes
-        .insert(nfe_1.clone(), HashSet::from([cte_rel.clone()]));
+    let grafo = Grafo::new(
+        MapaChaves::from([(cte_rel.clone(), HashSet::from([nfe_1.clone()]))]),
+        &MapaChaves::new(),
+    );
 
-    let efd = get_efd_info(&cfg).unwrap();
+    let efd = get_efd_info(&cfg, &grafo).unwrap();
     assert_eq!(efd.linhas_lidas, 1);
     assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
     assert!(efd.chaves_totais.contains(&nfe_1));
@@ -123,7 +100,7 @@ fn teste_get_efd_info_e_validacao_colunas() {
     fs::write(&efd_invalido, "ColA|ColB\n1|2\n").unwrap();
     cfg.efd_path = efd_invalido;
     assert!(matches!(
-        get_efd_info(&cfg),
+        get_efd_info(&cfg, &grafo),
         Err(SpedError::MissingEssentialColumn { .. })
     ));
 }
@@ -154,7 +131,7 @@ fn teste_regressao_get_efd_info_com_chave_formatada_com_espacos() {
     fs::write(&efd_path, conteudo).unwrap();
 
     let cfg = mock_config(&dir, efd_path, vec![]);
-    let efd = get_efd_info(&cfg).unwrap();
+    let efd = get_efd_info(&cfg, &Grafo::default()).unwrap();
     assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
     assert_eq!(efd.chaves_totais, HashSet::from([nfe_1]));
 }

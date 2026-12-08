@@ -4,9 +4,9 @@
 use std::{collections::HashSet, fs, path::Path};
 
 use crate::{
-    ARQUIVO_CTES, ARQUIVO_NFES, COLUNAS_EFD, Correlacoes, CteComponents, GraphExtension,
-    carregar_correlacoes, extrair_chave_44, get_efd_info, imprimir_chaves_nao_encontradas,
-    mesclar_arquivos_temporarios, processar_arquivos_csv, search_csv_files,
+    ARQUIVO_CTES, ARQUIVO_NFES, COLUNAS_EFD, Correlacoes, Grafo, carregar_correlacoes,
+    extrair_chave_44, get_efd_info, imprimir_chaves_nao_encontradas, mesclar_arquivos_temporarios,
+    processar_arquivos_csv, search_csv_files,
     test_common::{
         CABECALHO_EFD, cabecalho_doc, chave_ficticia_valida, escrever_csv, formatar_chave_efd,
         indice_doc, linha_doc, linha_efd, mock_config, new_temp_dir,
@@ -117,7 +117,7 @@ fn efd_layout_real_extrai_chaves_formatadas_e_ignora_linhas_sem_chave() {
     );
 
     let cfg = mock_config(&dir, efd_path, vec![]);
-    let efd = get_efd_info(&cfg).unwrap();
+    let efd = get_efd_info(&cfg, &Grafo::default()).unwrap();
 
     assert_eq!(efd.linhas_lidas, 5);
     assert_eq!(efd.chaves_diretas, HashSet::from([nfe_a, nfe_b, nfe_c]));
@@ -142,7 +142,6 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
     let nf3e = chave_ficticia_valida("66", "100");
 
     let obs = "Nr. Nota(s) Fiscal(is): 111111  222222   333333 LOAD ID: 0001 Subcontratado: TRANSPORTADOR FICTICIO - 111.111.111-11 Rua Exemplo, 1 - Cidade - SP";
-    let obs_normalizada = "Nr. Nota(s) Fiscal(is): 111111 222222 333333 LOAD ID: 0001 Subcontratado: TRANSPORTADOR FICTICIO - 111.111.111-11 Rua Exemplo, 1 - Cidade - SP";
 
     // cte_1: retido pela coluna 1; cte_2: retido porque referencia nfe_2 (coluna 2); cte_3: descartado.
     escrever_doc(
@@ -195,7 +194,7 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
 
     assert_eq!(
         registros[0].get(indice_doc("observacoes_gerais")).unwrap(),
-        obs_normalizada
+        obs
     );
     assert!(
         registros[1]
@@ -238,19 +237,11 @@ fn fluxo_completo_correlaciona_pelo_csv_de_ctes_e_aponta_chaves_faltantes() {
         )],
     );
 
-    let mut config = mock_config(&dir, efd_path, vec![doc_path]);
-    let Correlacoes {
-        mut cte_nfes,
-        cte_cte,
-    } = carregar_correlacoes(&config).unwrap();
-    let componentes = CteComponents::from_adj(&cte_cte);
-    cte_nfes.expand_nfes_por_componentes(&componentes);
+    let config = mock_config(&dir, efd_path, vec![doc_path]);
+    let Correlacoes { cte_nfes, cte_cte } = carregar_correlacoes(&config).unwrap();
+    let grafo = Grafo::new(cte_nfes, &cte_cte);
 
-    config.nfe_ctes = cte_nfes.get_nfe_ctes();
-    config.cte_nfes = cte_nfes;
-    config.cte_components = componentes;
-
-    let efd = get_efd_info(&config).unwrap();
+    let efd = get_efd_info(&config, &grafo).unwrap();
     assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
     assert_eq!(
         efd.chaves_totais,

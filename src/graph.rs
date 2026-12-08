@@ -8,6 +8,9 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+/// Mapa de relações entre chaves (CT-e -> NF-es, NF-e -> CT-es ou CT-e -> CT-es).
+pub type MapaChaves = HashMap<String, HashSet<String>>;
+
 /// Estrutura Disjoint-Set Union (DSU / Union-Find) com compressão iterativa de caminho
 /// e união por rank para identificação de componentes conexas em `O(V + E * α(V))`.
 #[derive(Debug, Clone, Default)]
@@ -247,6 +250,46 @@ impl GraphExtension for HashMap<String, HashSet<String>> {
     }
 }
 
+/// Correlações prontas para consulta: NF-es por CT-e (já expandidas pela componente),
+/// o índice inverso e as componentes de CT-es.
+#[derive(Debug, Default)]
+pub struct Grafo {
+    pub cte_nfes: MapaChaves,
+    pub nfe_ctes: MapaChaves,
+    pub componentes: CteComponents,
+}
+
+impl Grafo {
+    /// Une os CT-es de `cte_cte` em componentes e propaga a elas as NF-es de `cte_nfes`.
+    pub fn new(mut cte_nfes: MapaChaves, cte_cte: &MapaChaves) -> Self {
+        let componentes = CteComponents::from_adj(cte_cte);
+        cte_nfes.expand_nfes_por_componentes(&componentes);
+        let nfe_ctes = cte_nfes.get_nfe_ctes();
+        Self {
+            cte_nfes,
+            nfe_ctes,
+            componentes,
+        }
+    }
+
+    /// Acrescenta a `destino` as chaves correlacionadas a `chave`: CT-es de uma NF-e,
+    /// NF-es de um CT-e e os demais CT-es da mesma componente.
+    pub fn adicionar_correlacionadas(&self, chave: &str, destino: &mut HashSet<String>) {
+        for mapa in [&self.nfe_ctes, &self.cte_nfes] {
+            if let Some(itens) = mapa.get(chave) {
+                destino.extend(itens.iter().cloned());
+            }
+        }
+        destino.extend(
+            self.componentes
+                .related_ctes(chave)
+                .iter()
+                .filter(|cte| cte.as_str() != chave)
+                .cloned(),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests_complexos_grafo {
     use super::*;
@@ -364,3 +407,7 @@ mod tests_complexos_grafo {
         assert_eq!(nfe_ctes.get("nfe_1").unwrap().len(), 12);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/grafo_tests.rs"]
+mod grafo_tests;

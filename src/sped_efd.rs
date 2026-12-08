@@ -10,7 +10,7 @@ use std::{
 };
 
 use crate::{
-    COLUNAS_DOC, COLUNAS_EFD, Config, SpedError, SpedResult, TipoDeArquivo, buscar_coluna,
+    COLUNAS_DOC, COLUNAS_EFD, Config, Grafo, SpedError, SpedResult, TipoDeArquivo, buscar_coluna,
     fmt_milhares, get_modelo_documentos_fiscais,
     utils::{
         agrupar_por_modelo, build_csv_reader, extrair_chave_44_em_buf, imprimir_cabecalho_verbose,
@@ -50,7 +50,7 @@ pub fn validar_colunas_efd(
     Ok(())
 }
 
-pub fn get_efd_info(config: &Config) -> SpedResult<EfdResumo> {
+pub fn get_efd_info(config: &Config, grafo: &Grafo) -> SpedResult<EfdResumo> {
     let mut rdr = build_csv_reader(&config.efd_path, b'|')?;
     let headers = rdr.headers()?.clone();
 
@@ -79,7 +79,7 @@ pub fn get_efd_info(config: &Config) -> SpedResult<EfdResumo> {
         if let Some(content) = record.get(idx_chave)
             && let Some(chave) = extrair_chave_44_em_buf(content, &mut key_buf)
         {
-            adicionar_chaves_correlacionadas(config, chave, &mut resumo.chaves_totais);
+            grafo.adicionar_correlacionadas(chave, &mut resumo.chaves_totais);
             if !resumo.chaves_diretas.contains(chave) {
                 let owned = chave.to_string();
                 resumo.chaves_totais.insert(owned.clone());
@@ -89,20 +89,6 @@ pub fn get_efd_info(config: &Config) -> SpedResult<EfdResumo> {
     }
 
     Ok(resumo)
-}
-
-fn adicionar_chaves_correlacionadas(config: &Config, chave: &str, info: &mut HashSet<String>) {
-    for mapa in [&config.nfe_ctes, &config.cte_nfes] {
-        if let Some(itens) = mapa.get(chave) {
-            info.extend(itens.iter().cloned());
-        }
-    }
-
-    for cte_rel in config.cte_components.related_ctes(chave) {
-        if cte_rel != chave {
-            info.insert(cte_rel.clone());
-        }
-    }
 }
 
 pub fn exibir_orientacoes_auditoria() {

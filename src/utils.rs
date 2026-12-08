@@ -188,18 +188,6 @@ pub fn extrair_chave_44(s: &str) -> Option<String> {
     extrair_chave_44_em_buf(s, &mut buf).map(str::to_string)
 }
 
-/// Extrai todas as sequências contíguas de exatamente 44 dígitos ASCII em `s`.
-/// Suporta chaves com ou sem apóstrofos, separadas por vírgula/espaço, e ignora textos
-/// como `"diversos"`, `"*diversos*"` ou `"<N/D>"`.
-pub fn extrair_todas_chaves_44(s: &str) -> Vec<&str> {
-    let mut chaves = Vec::new();
-    visitar_chaves_44(s, |chave| {
-        chaves.push(chave);
-        ControlFlow::Continue(())
-    });
-    chaves
-}
-
 pub(crate) fn contem_chave_no_filtro(s: &str, filter: &HashSet<String>) -> bool {
     visitar_chaves_44(s, |chave| {
         if filter.contains(chave) {

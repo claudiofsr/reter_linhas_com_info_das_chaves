@@ -1,11 +1,8 @@
 use clap::Parser;
 use rand::RngExt;
-use std::{
-    collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-use crate::{CteComponents, SpedError, SpedResult};
+use crate::{SpedError, SpedResult};
 
 /// CSV de CT-es gerado por `read-xml -catbr --clean-spaces`.
 pub const ARQUIVO_CTES: &str = "documentos_fiscais-ctes.csv";
@@ -58,10 +55,6 @@ pub struct Config {
     pub arquivos_csv: Vec<PathBuf>,
 
     pub target: PathBuf,
-
-    pub nfe_ctes: HashMap<String, HashSet<String>>,
-    pub cte_nfes: HashMap<String, HashSet<String>>,
-    pub cte_components: CteComponents,
 }
 
 impl Config {
@@ -101,9 +94,6 @@ pub fn get_config() -> SpedResult<Config> {
         verbose: args.verbose,
         arquivos_csv,
         target: PathBuf::from(&file_name),
-        nfe_ctes: HashMap::new(),
-        cte_nfes: HashMap::new(),
-        cte_components: CteComponents::default(),
     })
 }
 
@@ -169,6 +159,13 @@ mod tests {
     }
 
     #[test]
+    fn mensagem_de_csv_ausente_cita_os_nomes_esperados() {
+        let mensagem = SpedError::NoCSVFilesFound.to_string();
+        assert!(mensagem.contains(ARQUIVO_CTES));
+        assert!(mensagem.contains(ARQUIVO_NFES));
+    }
+
+    #[test]
     fn config_temp_path_gera_caminho_deterministico() {
         let cfg = Config {
             clear: false,
@@ -178,9 +175,6 @@ mod tests {
             verbose: false,
             arquivos_csv: vec![],
             target: PathBuf::from("/tmp/saida.csv"),
-            nfe_ctes: HashMap::new(),
-            cte_nfes: HashMap::new(),
-            cte_components: CteComponents::default(),
         };
 
         let h1 = cfg.temp_path(Path::new("a.csv"));

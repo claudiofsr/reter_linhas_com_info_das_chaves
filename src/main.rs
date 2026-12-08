@@ -2,7 +2,7 @@ use execution_time::ExecutionTime;
 use std::process::ExitCode;
 
 use reter_linhas_com_info_das_chaves::{
-    Correlacoes, CteComponents, GraphExtension, SpedResult, carregar_correlacoes, clear_screen,
+    Correlacoes, Grafo, SpedResult, carregar_correlacoes, clear_screen,
     exibir_orientacoes_auditoria, exportar_chaves_faltantes, fmt_milhares, fmt_tamanho, get_config,
     get_efd_info, imprimir_chaves_nao_encontradas, imprimir_informacao_segregada,
     imprimir_versao_do_programa, mesclar_arquivos_temporarios, processar_arquivos_csv,
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
 fn run() -> SpedResult<()> {
     let timer = ExecutionTime::start();
 
-    let mut config = get_config()?;
+    let config = get_config()?;
     clear_screen(config.clear)?;
     imprimir_versao_do_programa();
 
@@ -32,17 +32,8 @@ fn run() -> SpedResult<()> {
     }
     println!();
 
-    let Correlacoes {
-        mut cte_nfes,
-        cte_cte,
-    } = carregar_correlacoes(&config)?;
-
-    let cte_components = CteComponents::from_adj(&cte_cte);
-    cte_nfes.expand_nfes_por_componentes(&cte_components);
-
-    config.nfe_ctes = cte_nfes.get_nfe_ctes();
-    config.cte_nfes = cte_nfes;
-    config.cte_components = cte_components;
+    let Correlacoes { cte_nfes, cte_cte } = carregar_correlacoes(&config)?;
+    let grafo = Grafo::new(cte_nfes, &cte_cte);
 
     if config.verbose {
         println!("{config:#?}\n");
@@ -52,7 +43,7 @@ fn run() -> SpedResult<()> {
     println!("\n[2/4] SPED EFD Contribuições\n");
     println!("  Arquivo: {}", config.efd_path.display());
 
-    let mut efd = get_efd_info(&config)?;
+    let mut efd = get_efd_info(&config, &grafo)?;
     sanear_chaves_invalidas(&mut efd.chaves_totais)?;
     efd.chaves_diretas.retain(|k| efd.chaves_totais.contains(k));
 

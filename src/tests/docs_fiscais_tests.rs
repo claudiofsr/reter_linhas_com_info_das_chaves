@@ -2,7 +2,7 @@ use std::{collections::HashSet, fs, path::Path};
 
 use super::*;
 use crate::{
-    CteComponents, GraphExtension, extrair_chave_44,
+    Correlacoes, Grafo, extrair_chave_44,
     test_common::{chave_ficticia_valida, mock_config, new_temp_dir},
 };
 
@@ -82,7 +82,7 @@ fn teste_regressao_read_csv_files_e_merge_multilinha_e_duplicatas() {
     assert_eq!(rdr.headers().unwrap().len(), headers.len());
     let records: Vec<csv::StringRecord> = rdr.records().map(|r| r.unwrap()).collect();
     assert_eq!(records.len(), 2);
-    assert_eq!(records[0].get(idx_obs).unwrap(), "Texto espacado\nLinha2");
+    assert_eq!(records[0].get(idx_obs).unwrap(), "Texto   espacado\nLinha2");
     assert_eq!(records[1].get(idx_obs).unwrap(), "Outro texto\nLinha2");
 }
 
@@ -440,57 +440,6 @@ fn teste_registrar_correlacoes_conta_chaves_ignoradas() {
     assert_eq!(correlacoes.cte_cte.len(), 2);
 }
 
-/// Regressão do diagnóstico em dados reais: a NF-e citada apenas por um CT-e (`cte_w`)
-/// pertence também aos CT-es da mesma componente (`cte_x`), mesmo sem constar da linha de `cte_x`.
-#[test]
-fn teste_regressao_nfe_do_cte_irmao_propaga_pela_componente() {
-    let (dir, _guard) = new_temp_dir("nfe_cte_irmao");
-
-    let cte_x = chave_ficticia_valida("57", "1");
-    let cte_w = chave_ficticia_valida("57", "2");
-    let nfe_y = chave_ficticia_valida("55", "10");
-
-    let cfg = config_com_ctes(&dir, &[(&cte_x, &cte_w), (&cte_w, &nfe_y)]);
-    let Correlacoes {
-        mut cte_nfes,
-        cte_cte,
-    } = carregar_correlacoes(&cfg).unwrap();
-    assert!(!cte_nfes.contains_key(&cte_x));
-
-    let componentes = CteComponents::from_adj(&cte_cte);
-    cte_nfes.expand_nfes_por_componentes(&componentes);
-
-    assert_eq!(cte_nfes[&cte_x], HashSet::from([nfe_y.clone()]));
-    assert_eq!(
-        cte_nfes.get_nfe_ctes()[&nfe_y],
-        HashSet::from([cte_x, cte_w])
-    );
-}
-
-#[test]
-fn teste_transitividade_cte_cte_propaga_nfes() {
-    let (dir, _guard) = new_temp_dir("transitividade");
-
-    let cte_a = chave_ficticia_valida("57", "1");
-    let cte_b = chave_ficticia_valida("57", "2");
-    let cte_c = chave_ficticia_valida("57", "3");
-    let nfe_1 = chave_ficticia_valida("55", "100");
-
-    let cfg = config_com_ctes(
-        &dir,
-        &[(&cte_a, &format!("{cte_b}, {nfe_1}")), (&cte_b, &cte_c)],
-    );
-    let Correlacoes {
-        mut cte_nfes,
-        cte_cte,
-    } = carregar_correlacoes(&cfg).unwrap();
-
-    cte_nfes.expand_nfes_por_componentes(&CteComponents::from_adj(&cte_cte));
-
-    assert!(cte_nfes[&cte_c].contains(&nfe_1));
-    assert_eq!(cte_nfes.get_nfe_ctes()[&nfe_1].len(), 3);
-}
-
 /// Regra de retenção vigente: a linha de uma NF-e irmã é retida porque a coluna 2 cita o CT-e
 /// do filtro, mas a chave dela só conta como encontrada se estiver na coluna 1 e no filtro.
 #[test]
@@ -524,4 +473,97 @@ fn teste_regressao_linha_irma_retida_pela_coluna2_nao_conta_como_encontrada() {
 
     assert_eq!(docs.chaves_encontradas, HashSet::from([cte, nfe_alvo]));
     assert_eq!(docs.total_linhas_retidas, 3);
+}
+
+#[test]
+fn teste_regressao_campos_sao_copiados_sem_alteracao() {
+    let (dir, _guard) = new_temp_dir("campos_intactos");
+    let cte = chave_ficticia_valida("57", "1");
+    let observacao = "a  b\n\nc\t\td \n e";
+
+    let path = dir.join(ARQUIVO_CTES);
+    escrever_csv(
+        &path,
+        b';',
+        csv::QuoteStyle::Necessary,
+        &cabecalho_doc(),
+        &[linha_doc(&[
+            ("chave44_digitos", format!("'{cte}'").as_str()),
+            ("observacoes_gerais", observacao),
+        ])],
+    );
+    let cfg = mock_config(&dir, dir.join("efd.csv"), vec![path]);
+
+    processar_arquivos_csv(&cfg, &HashSet::from([cte])).unwrap();
+    mesclar_arquivos_temporarios(&cfg).unwrap();
+
+    let mut rdr = csv::ReaderBuilder::new()
+        .delimiter(b';')
+        .from_path(&cfg.target)
+        .unwrap();
+    let registro = rdr.records().next().unwrap().unwrap();
+    assert_eq!(
+        registro.get(crate::test_common::indice_doc("observacoes_gerais")),
+        Some(observacao)
+    );
+}
+
+#[test]
+fn teste_regressao_merge_nao_sobrescreve_arquivo_consolidado_existente() {
+    let (dir, _guard) = new_temp_dir("merge_existente");
+    let cte = chave_ficticia_valida("57", "1");
+    let cfg = config_com_ctes(&dir, &[(&cte, "<N/D>")]);
+
+    processar_arquivos_csv(&cfg, &HashSet::from([cte])).unwrap();
+    fs::write(&cfg.target, "ORIGINAL").unwrap();
+
+    let res = mesclar_arquivos_temporarios(&cfg);
+
+    assert!(matches!(
+        res,
+        Err(SpedError::Io(ref e)) if e.kind() == std::io::ErrorKind::AlreadyExists
+    ));
+    assert_eq!(fs::read_to_string(&cfg.target).unwrap(), "ORIGINAL");
+    assert!(!cfg.temp_path(&cfg.arquivos_csv[0]).exists());
+}
+
+/// Regressão do diagnóstico em dados reais: a NF-e citada apenas por um CT-e (`cte_w`)
+/// pertence também aos CT-es da mesma componente (`cte_x`), mesmo sem constar da linha de `cte_x`.
+#[test]
+fn teste_regressao_nfe_do_cte_irmao_propaga_pela_componente() {
+    let (dir, _guard) = new_temp_dir("nfe_cte_irmao");
+
+    let cte_x = chave_ficticia_valida("57", "1");
+    let cte_w = chave_ficticia_valida("57", "2");
+    let nfe_y = chave_ficticia_valida("55", "10");
+
+    let cfg = config_com_ctes(&dir, &[(&cte_x, &cte_w), (&cte_w, &nfe_y)]);
+    let Correlacoes { cte_nfes, cte_cte } = carregar_correlacoes(&cfg).unwrap();
+    assert!(!cte_nfes.contains_key(&cte_x));
+
+    let grafo = Grafo::new(cte_nfes, &cte_cte);
+
+    assert_eq!(grafo.cte_nfes[&cte_x], HashSet::from([nfe_y.clone()]));
+    assert_eq!(grafo.nfe_ctes[&nfe_y], HashSet::from([cte_x, cte_w]));
+}
+
+#[test]
+fn teste_transitividade_cte_cte_propaga_nfes() {
+    let (dir, _guard) = new_temp_dir("transitividade");
+
+    let cte_a = chave_ficticia_valida("57", "1");
+    let cte_b = chave_ficticia_valida("57", "2");
+    let cte_c = chave_ficticia_valida("57", "3");
+    let nfe_1 = chave_ficticia_valida("55", "100");
+
+    let cfg = config_com_ctes(
+        &dir,
+        &[(&cte_a, &format!("{cte_b}, {nfe_1}")), (&cte_b, &cte_c)],
+    );
+    let Correlacoes { cte_nfes, cte_cte } = carregar_correlacoes(&cfg).unwrap();
+
+    let grafo = Grafo::new(cte_nfes, &cte_cte);
+
+    assert!(grafo.cte_nfes[&cte_c].contains(&nfe_1));
+    assert_eq!(grafo.nfe_ctes[&nfe_1].len(), 3);
 }
