@@ -82,7 +82,7 @@ Não use `--diversos`: ele troca a lista de chaves por `*DIVERSOS*` e esconde as
 
 Formato: delimitador ponto e vírgula (caractere `;`), 56 colunas, cabeçalho validado na ordem exata. Campos vazios aparecem como `<N/D>`. Duas colunas importam:
 
-* **Coluna 1**, `Chave da Nota Fiscal Eletrônica : NF Item (Todos)`: a chave **própria** da linha, entre apóstrofos.
+* **Coluna 1**, `Chave da Nota Fiscal Eletrônica : NF Item (Todos)`: a chave **própria** da linha (sem aspas/apóstrofos no `read-xml` atual; apóstrofos legados também são aceitos).
 * **Coluna 2**, `Inf. NFe - Chave de acesso da NF-e : ConhecimentoInformacaoNFe`: as chaves **correlacionadas** à da coluna 1, separadas por vírgula, por exemplo `chave1, chave2, chave3`.
 
 ## 4. Como as correlações são construídas

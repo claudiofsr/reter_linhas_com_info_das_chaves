@@ -115,21 +115,11 @@ pub fn search_csv_files(dir: &Path) -> SpedResult<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::{self, File};
-
-    struct TempDirGuard(PathBuf);
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use std::fs::File;
 
     #[test]
     fn search_csv_files_filtra_e_ordena() {
-        let dir = std::env::temp_dir().join(format!("test_search_csv_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let _guard = TempDirGuard(dir.clone());
+        let (dir, _guard) = crate::test_common::new_temp_dir("search_csv");
 
         assert!(matches!(
             search_csv_files(&dir),
