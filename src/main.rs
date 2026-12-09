@@ -9,6 +9,9 @@ use reter_linhas_com_info_das_chaves::{
     sanear_chaves_invalidas,
 };
 
+// cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
+// cargo install --path=.
+
 fn main() -> ExitCode {
     if let Err(err) = run() {
         eprintln!("\n[ERRO CRÍTICO]: {err}");

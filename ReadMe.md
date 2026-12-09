@@ -75,7 +75,7 @@ Os dois arquivos abaixo devem estar no **diretório de execução**:
 Gere-os a partir dos XML com o [read-xml](https://github.com/claudiofsr/read_xml):
 
 ```bash
-read-xml -catbr --clean-spaces
+read-xml -catbr --collapse-spaces
 ```
 
 Não use `--diversos`: ele troca a lista de chaves por `*DIVERSOS*` e esconde as correlações.
@@ -128,7 +128,7 @@ O programa imprime cada etapa, de `[1/4]` a `[4/4]`.
 * *correlacionadas*: as trazidas pelo grafo;
 * *filtro total*: a soma das duas.
 
-**[3/4] Documentos Fiscais.** Lê os CSVs em paralelo (`rayon`), retém as linhas pela regra da seção 6, copia cada campo **sem alterá-lo** (a limpeza de espaços é feita pelo `read-xml --clean-spaces`) e consolida tudo num único CSV, sem duplicatas (hash BLAKE3). O CSV consolidado nunca sobrescreve um arquivo existente.
+**[3/4] Documentos Fiscais.** Lê os CSVs em paralelo (`rayon`), retém as linhas pela regra da seção 6, copia cada campo **sem alterá-lo** (a limpeza de espaços é feita pelo `read-xml --collapse-spaces`) e consolida tudo num único CSV, sem duplicatas (hash BLAKE3). O CSV consolidado nunca sobrescreve um arquivo existente.
 
 **[4/4] Cruzamento e resultado final.** Compara o filtro com as chaves encontradas, mostra a cobertura por modelo e grava as chaves faltantes em arquivos `.txt`.
 
@@ -194,7 +194,7 @@ Porque outro CT-e o cita, por exemplo um complemento cujo original não tem XML 
 Os CSVs gerados do XML dessas pastas normalmente não os trazem. São listados como faltantes para pesquisa.
 
 **Erro de cabeçalho inválido.**
-O CSV precisa ter as 56 colunas na ordem exata. Gere-o de novo com `read-xml -catbr --clean-spaces`.
+O CSV precisa ter as 56 colunas na ordem exata. Gere-o de novo com `read-xml -catbr --collapse-spaces`.
 
 **Erro "nenhum CSV encontrado".**
 Execute o programa na pasta onde estão `documentos_fiscais-ctes.csv` e/ou `documentos_fiscais-nfes.csv`. Sem o CSV de CT-es não há correlações: o filtro tem só as chaves diretas.

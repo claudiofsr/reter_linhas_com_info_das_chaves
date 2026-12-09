@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use crate::{SpedError, SpedResult};
 
-/// CSV de CT-es gerado por `read-xml -catbr --clean-spaces`.
+/// CSV de CT-es gerado por `read-xml -catbr --collapse-spaces`.
 pub const ARQUIVO_CTES: &str = "documentos_fiscais-ctes.csv";
-/// CSV de NF-es gerado por `read-xml -catbr --clean-spaces`.
+/// CSV de NF-es gerado por `read-xml -catbr --collapse-spaces`.
 pub const ARQUIVO_NFES: &str = "documentos_fiscais-nfes.csv";
 
 // Estrutura para o Clap processar os argumentos da linha de comando
