@@ -33,7 +33,7 @@ pub fn clear_screen(clear_screen: bool) -> SpedResult<()> {
 /// Exibe cabeçalho e explicação didática do fluxo no terminal.
 pub fn imprimir_versao_do_programa() {
     let author = "Claudio Fernandes de Souza Rodrigues (claudiofsr@yahoo.com)";
-    let date = "3 de Fevereiro de 2026 (início: 01 de Outubro de 2018)";
+    let date = "9 de Dezembro de 2026 (início: 01 de Outubro de 2018)";
     let version = env!("CARGO_PKG_VERSION");
 
     let descr = [
