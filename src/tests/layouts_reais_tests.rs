@@ -4,8 +4,8 @@
 use std::{collections::HashSet, fs, path::Path};
 
 use crate::{
-    ARQUIVO_CTES, ARQUIVO_NFES, COLUNAS_EFD, Correlacoes, Grafo, carregar_correlacoes,
-    extrair_chave_44, get_efd_info, imprimir_chaves_nao_encontradas, mesclar_arquivos_temporarios,
+    ARQUIVO_CTES, ARQUIVO_NFES, COLUNAS_EFD, Chave, Correlacoes, Grafo, carregar_correlacoes,
+    get_efd_info, imprimir_chaves_nao_encontradas, mesclar_arquivos_temporarios,
     processar_arquivos_csv, search_csv_files,
     test_common::{
         CABECALHO_EFD, cabecalho_doc, chave_ficticia_valida, escrever_csv, formatar_chave_efd,
@@ -36,9 +36,8 @@ fn escrever_doc(path: &Path, linhas: &[Vec<String>]) {
     );
 }
 
-/// Linha de CT-e (`documentos_fiscais-ctes.csv`): chave própria entre apóstrofos e NF-es referenciadas.
-fn linha_cte(chave: &str, referenciadas: &str, observacoes: &str) -> Vec<String> {
-    let chave = format!("'{chave}'");
+/// Linha de CT-e (`documentos_fiscais-ctes.csv`): chave própria limpa e NF-es referenciadas.
+fn linha_cte(chave: Chave, referenciadas: &str, observacoes: &str) -> Vec<String> {
     linha_doc(&[
         ("cnpj_contribuinte", "99.999.999/0001-99"),
         ("nome_contribuinte", "TRANSPORTADORA FICTICIA LTDA"),
@@ -54,8 +53,7 @@ fn linha_cte(chave: &str, referenciadas: &str, observacoes: &str) -> Vec<String>
 }
 
 /// Linha de item de NF-e ou de outro modelo (`documentos_fiscais-nfes.csv`).
-fn linha_item_nf(chave: &str, descricao_ncm: &str) -> Vec<String> {
-    let chave = format!("'{chave}'");
+fn linha_item_nf(chave: Chave, descricao_ncm: &str) -> Vec<String> {
     linha_doc(&[
         ("cnpj_contribuinte", "88.888.888/0001-88"),
         ("nome_contribuinte", "INDUSTRIA FICTICIA LTDA"),
@@ -73,7 +71,6 @@ fn efd_layout_real_contem_todas_as_colunas_essenciais() {
     for &(_, nome) in COLUNAS_EFD {
         assert!(CABECALHO_EFD.contains(&nome), "coluna ausente: {nome}");
     }
-
     let cabecalho: csv::StringRecord = CABECALHO_EFD.iter().copied().collect();
     validar_colunas_efd(&cabecalho, Path::new("efd.csv"), false).unwrap();
 }
@@ -81,10 +78,9 @@ fn efd_layout_real_contem_todas_as_colunas_essenciais() {
 #[test]
 fn chave_formatada_da_efd_preserva_a_chave_original() {
     let chave = chave_ficticia_valida("55", "600547");
-    let formatada = formatar_chave_efd(&chave);
-
+    let formatada = formatar_chave_efd(chave.as_str());
     assert!(formatada.starts_with("35-2401-00.000.000/0001-00-55-000-000.000.000-000.600.547-"));
-    assert_eq!(extrair_chave_44(&formatada), Some(chave));
+    assert_eq!(Chave::new(&formatada), Some(chave));
 }
 
 #[test]
@@ -96,9 +92,9 @@ fn efd_layout_real_extrai_chaves_formatadas_e_ignora_linhas_sem_chave() {
     let nfe_b = chave_ficticia_valida("55", "600549");
     let nfe_c = chave_ficticia_valida("55", "600550");
     let (fmt_a, fmt_b, fmt_c) = (
-        formatar_chave_efd(&nfe_a),
-        formatar_chave_efd(&nfe_b),
-        formatar_chave_efd(&nfe_c),
+        formatar_chave_efd(nfe_a.as_str()),
+        formatar_chave_efd(nfe_b.as_str()),
+        formatar_chave_efd(nfe_c.as_str()),
     );
 
     escrever_efd(
@@ -125,14 +121,13 @@ fn efd_layout_real_extrai_chaves_formatadas_e_ignora_linhas_sem_chave() {
     assert!(
         efd.chaves_diretas
             .iter()
-            .all(|k| validar_chave_acesso(k).is_ok())
+            .all(|k| validar_chave_acesso(k.as_str()).is_ok())
     );
 }
 
 #[test]
 fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
     let (dir, _guard) = new_temp_dir("docs_layout_real");
-
     let cte_1 = chave_ficticia_valida("57", "473193");
     let cte_2 = chave_ficticia_valida("57", "472998");
     let cte_3 = chave_ficticia_valida("57", "474914");
@@ -147,17 +142,17 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
     escrever_doc(
         &dir.join(ARQUIVO_CTES),
         &[
-            linha_cte(&cte_1, &nfe_fora, obs),
-            linha_cte(&cte_2, &format!("{nfe_2}, {nfe_fora}"), "Outra observacao"),
-            linha_cte(&cte_3, &nfe_fora, "Nao deve aparecer"),
+            linha_cte(cte_1, nfe_fora.as_str(), obs),
+            linha_cte(cte_2, &format!("{nfe_2}, {nfe_fora}"), "Outra observacao"),
+            linha_cte(cte_3, nfe_fora.as_str(), "Nao deve aparecer"),
         ],
     );
     escrever_doc(
         &dir.join(ARQUIVO_NFES),
         &[
-            linha_item_nf(&nfe_1, DESCRICAO_NCM),
-            linha_item_nf(&nfe_fora, "Descartada"),
-            linha_item_nf(&nf3e, "Energia elétrica"),
+            linha_item_nf(nfe_1, DESCRICAO_NCM),
+            linha_item_nf(nfe_fora, "Descartada"),
+            linha_item_nf(nf3e, "Energia elétrica"),
         ],
     );
 
@@ -165,13 +160,10 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
     assert_eq!(arquivos.len(), 2);
 
     let cfg = mock_config(&dir, dir.join("efd.csv"), arquivos);
-    let filtro = HashSet::from([cte_1.clone(), nfe_1.clone(), nfe_2.clone(), nf3e.clone()]);
-
+    let filtro = HashSet::from([cte_1, nfe_1, nfe_2, nf3e]);
     let docs = processar_arquivos_csv(&cfg, &filtro).unwrap();
-    assert_eq!(
-        docs.chaves_encontradas,
-        HashSet::from([cte_1.clone(), nfe_1.clone(), nf3e.clone()])
-    );
+
+    assert_eq!(docs.chaves_encontradas, HashSet::from([cte_1, nfe_1, nf3e]));
     assert_eq!((docs.total_itens_lidos, docs.total_linhas_retidas), (6, 4));
 
     let merge = mesclar_arquivos_temporarios(&cfg).unwrap();
@@ -184,11 +176,11 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
     assert_eq!(rdr.headers().unwrap().len(), 56);
     let registros: Vec<csv::StringRecord> = rdr.records().map(|r| r.unwrap()).collect();
 
-    // Ordem: CT-es antes das NF-es.
+    // Ordem: CT-es antes das NF-es; chaves próprias saem como 44 dígitos limpos.
     let idx_chave = indice_doc("chave44_digitos");
-    let chaves: Vec<String> = registros
+    let chaves: Vec<Chave> = registros
         .iter()
-        .filter_map(|r| extrair_chave_44(r.get(idx_chave)?))
+        .filter_map(|r| Chave::from_digits(r.get(idx_chave)?))
         .collect();
     assert_eq!(chaves, [cte_1, cte_2, nfe_1, nf3e]);
 
@@ -200,7 +192,7 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
         registros[1]
             .get(indice_doc("chave_de_acesso"))
             .unwrap()
-            .contains(&nfe_2)
+            .contains(nfe_2.as_str())
     );
     assert_eq!(
         registros[2].get(indice_doc("descricao_ncm")).unwrap(),
@@ -211,7 +203,6 @@ fn docs_layout_real_retem_cte_nfe_e_outros_modelos_preservando_campos() {
 #[test]
 fn fluxo_completo_correlaciona_pelo_csv_de_ctes_e_aponta_chaves_faltantes() {
     let (dir, _guard) = new_temp_dir("fluxo_completo");
-
     let nfe_1 = chave_ficticia_valida("55", "600547");
     let cte_1 = chave_ficticia_valida("57", "473193");
     let cte_2 = chave_ficticia_valida("57", "473194");
@@ -221,20 +212,16 @@ fn fluxo_completo_correlaciona_pelo_csv_de_ctes_e_aponta_chaves_faltantes() {
         &efd_path,
         &[linha_efd(&[(
             "chave_documento",
-            formatar_chave_efd(&nfe_1).as_str(),
+            formatar_chave_efd(nfe_1.as_str()).as_str(),
         )])],
     );
 
     // Somente o CT-e complementar (cte_2) consta nos Documentos Fiscais; sua coluna 2 correlaciona
-    // o CT-e original (cte_1) e a NF-e, como o `read-xml -r` grava.
+    // o CT-e original (cte_1) e a NF-e, como o `read-xml` grava.
     let doc_path = dir.join(ARQUIVO_CTES);
     escrever_doc(
         &doc_path,
-        &[linha_cte(
-            &cte_2,
-            &format!("{cte_1}, {nfe_1}"),
-            "Observacao",
-        )],
+        &[linha_cte(cte_2, &format!("{cte_1}, {nfe_1}"), "Observacao")],
     );
 
     let config = mock_config(&dir, efd_path, vec![doc_path]);
@@ -242,11 +229,8 @@ fn fluxo_completo_correlaciona_pelo_csv_de_ctes_e_aponta_chaves_faltantes() {
     let grafo = Grafo::new(cte_nfes, &cte_cte);
 
     let efd = get_efd_info(&config, &grafo).unwrap();
-    assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1.clone()]));
-    assert_eq!(
-        efd.chaves_totais,
-        HashSet::from([nfe_1.clone(), cte_1.clone(), cte_2.clone()])
-    );
+    assert_eq!(efd.chaves_diretas, HashSet::from([nfe_1]));
+    assert_eq!(efd.chaves_totais, HashSet::from([nfe_1, cte_1, cte_2]));
 
     let docs = processar_arquivos_csv(&config, &efd.chaves_totais).unwrap();
     assert_eq!(docs.chaves_encontradas, HashSet::from([cte_2]));
@@ -263,7 +247,6 @@ fn fluxo_completo_correlaciona_pelo_csv_de_ctes_e_aponta_chaves_faltantes() {
 #[test]
 fn search_csv_files_ignora_diretorios_e_arquivos_fora_do_padrao() {
     let (dir, _guard) = new_temp_dir("busca_csv");
-
     fs::create_dir(dir.join(ARQUIVO_CTES)).unwrap();
     for nome in [
         ARQUIVO_NFES,
@@ -278,6 +261,5 @@ fn search_csv_files_ignora_diretorios_e_arquivos_fora_do_padrao() {
         .iter()
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
-
     assert_eq!(nomes, [ARQUIVO_NFES]);
 }

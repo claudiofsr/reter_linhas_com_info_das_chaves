@@ -82,7 +82,7 @@ Não use `--diversos`: ele troca a lista de chaves por `*DIVERSOS*` e esconde as
 
 Formato: delimitador ponto e vírgula (caractere `;`), 56 colunas, cabeçalho validado na ordem exata. Campos vazios aparecem como `<N/D>`. Duas colunas importam:
 
-* **Coluna 1**, `Chave da Nota Fiscal Eletrônica : NF Item (Todos)`: a chave **própria** da linha (sem aspas/apóstrofos no `read-xml` atual; apóstrofos legados também são aceitos).
+* **Coluna 1**, `Chave da Nota Fiscal Eletrônica : NF Item (Todos)`: a chave **própria** da linha: 44 dígitos, sem aspas e sem apóstrofos.
 * **Coluna 2**, `Inf. NFe - Chave de acesso da NF-e : ConhecimentoInformacaoNFe`: as chaves **correlacionadas** à da coluna 1, separadas por vírgula, por exemplo `chave1, chave2, chave3`.
 
 ## 4. Como as correlações são construídas
@@ -204,12 +204,12 @@ Execute o programa na pasta onde estão `documentos_fiscais-ctes.csv` e/ou `docu
 * `src/main.rs`: orquestra as 4 etapas e devolve `ExitCode`.
 * `src/args.rs`: CLI (`clap`), `Config` e descoberta dos CSVs.
 * `src/metadata.rs`: modelos fiscais, `COLUNAS_EFD` e `COLUNAS_DOC`.
+* `src/chave.rs`: `Chave([u8; 44])` em pilha, modelo e validação de DV.
 * `src/digito_verificador.rs`: Módulo 11 sobre bytes ASCII.
 * `src/graph.rs`: Union-Find (`CteComponents`), propagação CT-e ↔ NF-e e `Grafo`, as correlações prontas para consulta.
 * `src/sped_efd.rs`: leitura da EFD, saneamento, cruzamento e exportação dos faltantes.
 * `src/docs_fiscais.rs`: correlações das colunas 1 e 2, leitura paralela, validação de cabeçalho e merge BLAKE3.
-* `src/utils.rs`: extração de chaves sem alocação, I/O e formatação.
-* `src/regex.rs`: normalização de espaços múltiplos.
+* `src/utils.rs`: visitação de chaves sem alocação, I/O e formatação.
 * `src/error.rs`: erros estruturados (`thiserror`).
 * `src/tests/`: `common.rs`, `sped_efd_tests.rs`, `grafo_tests.rs`, `docs_fiscais_tests.rs`, `utils_tests.rs` e `layouts_reais_tests.rs`.
 

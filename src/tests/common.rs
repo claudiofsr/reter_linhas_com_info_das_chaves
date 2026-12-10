@@ -4,7 +4,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use crate::{COLUNAS_DOC, COLUNAS_EFD, Config, buscar_coluna, calcular_dv};
+use crate::{COLUNAS_DOC, COLUNAS_EFD, Chave, Config, buscar_coluna, calcular_dv};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -36,11 +36,11 @@ pub fn mock_config(dir: &Path, efd_path: PathBuf, arquivos_csv: Vec<PathBuf>) ->
     }
 }
 
-pub fn chave_ficticia_valida(modelo: &str, serie_num: &str) -> String {
+pub fn chave_ficticia_valida(modelo: &str, serie_num: &str) -> Chave {
     let corpo = format!("35240100000000000100{modelo}{serie_num:0>21}");
     assert_eq!(corpo.len(), 43);
     let dv = calcular_dv(&corpo).unwrap();
-    format!("{corpo}{dv}")
+    Chave::new(&format!("{corpo}{dv}")).expect("chave fictícia inválida")
 }
 
 // --- Layouts reais do ReceitaNet-BX, reproduzidos com dados inteiramente fictícios ---

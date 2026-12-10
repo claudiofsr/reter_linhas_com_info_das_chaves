@@ -1,4 +1,5 @@
 mod args;
+mod chave;
 mod digito_verificador;
 mod docs_fiscais;
 mod error;
@@ -8,8 +9,8 @@ mod sped_efd;
 mod utils;
 
 pub use self::{
-    args::*, digito_verificador::*, docs_fiscais::*, error::*, graph::*, metadata::*, sped_efd::*,
-    utils::*,
+    args::*, chave::*, digito_verificador::*, docs_fiscais::*, error::*, graph::*, metadata::*,
+    sped_efd::*, utils::*,
 };
 
 #[cfg(test)]

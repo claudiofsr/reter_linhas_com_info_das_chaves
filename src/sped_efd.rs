@@ -10,20 +10,19 @@ use std::{
 };
 
 use crate::{
-    COLUNAS_DOC, COLUNAS_EFD, Config, Grafo, SpedError, SpedResult, TipoDeArquivo, buscar_coluna,
-    fmt_milhares, get_modelo_documentos_fiscais,
+    COLUNAS_DOC, COLUNAS_EFD, Chave, Config, Grafo, SpedError, SpedResult, TipoDeArquivo,
+    buscar_coluna, fmt_milhares, get_modelo_documentos_fiscais,
     utils::{
-        agrupar_por_modelo, build_csv_reader, extrair_chave_44_em_buf, imprimir_cabecalho_verbose,
-        largura_coluna_documento, modelo_da_chave, validar_cabecalho_basico,
+        agrupar_por_modelo, build_csv_reader, imprimir_cabecalho_verbose, largura_coluna_documento,
+        validar_cabecalho_basico,
     },
-    validar_chave_acesso,
 };
 
 #[derive(Debug, Default)]
 pub struct EfdResumo {
     pub linhas_lidas: usize,
-    pub chaves_diretas: HashSet<String>,
-    pub chaves_totais: HashSet<String>,
+    pub chaves_diretas: HashSet<Chave>,
+    pub chaves_totais: HashSet<Chave>,
 }
 
 pub fn validar_colunas_efd(
@@ -32,6 +31,7 @@ pub fn validar_colunas_efd(
     verbose: bool,
 ) -> SpedResult<()> {
     let vistas = validar_cabecalho_basico(headers, input_file)?;
+
     if let Some(&(_, ausente)) = COLUNAS_EFD
         .iter()
         .find(|&&(_, essencial)| !vistas.contains(essencial))
@@ -53,7 +53,6 @@ pub fn validar_colunas_efd(
 pub fn get_efd_info(config: &Config, grafo: &Grafo) -> SpedResult<EfdResumo> {
     let mut rdr = build_csv_reader(&config.efd_path, b'|')?;
     let headers = rdr.headers()?.clone();
-
     validar_colunas_efd(&headers, &config.efd_path, config.verbose)?;
 
     let target_col_name = buscar_coluna(COLUNAS_EFD, "chave_documento")
@@ -69,7 +68,6 @@ pub fn get_efd_info(config: &Config, grafo: &Grafo) -> SpedResult<EfdResumo> {
         })?;
 
     let mut resumo = EfdResumo::default();
-    let mut key_buf = [0u8; 44];
 
     for (idx, result) in rdr.records().enumerate() {
         let record =
@@ -77,13 +75,11 @@ pub fn get_efd_info(config: &Config, grafo: &Grafo) -> SpedResult<EfdResumo> {
         resumo.linhas_lidas += 1;
 
         if let Some(content) = record.get(idx_chave)
-            && let Some(chave) = extrair_chave_44_em_buf(content, &mut key_buf)
+            && let Some(chave) = Chave::new(content)
         {
             grafo.adicionar_correlacionadas(chave, &mut resumo.chaves_totais);
-            if !resumo.chaves_diretas.contains(chave) {
-                let owned = chave.to_string();
-                resumo.chaves_totais.insert(owned.clone());
-                resumo.chaves_diretas.insert(owned);
+            if resumo.chaves_diretas.insert(chave) {
+                resumo.chaves_totais.insert(chave);
             }
         }
     }
@@ -108,10 +104,10 @@ pub fn exibir_orientacoes_auditoria() {
 }
 
 pub fn imprimir_chaves_nao_encontradas(
-    keys_efd: &HashSet<String>,
-    chaves_diretas: &HashSet<String>,
-    keys_doc: &HashSet<String>,
-) -> HashSet<String> {
+    keys_efd: &HashSet<Chave>,
+    chaves_diretas: &HashSet<Chave>,
+    keys_doc: &HashSet<Chave>,
+) -> HashSet<Chave> {
     let grupos = agrupar_por_modelo(keys_efd);
     let mut nao_encontradas = HashSet::new();
 
@@ -121,7 +117,6 @@ pub fn imprimir_chaves_nao_encontradas(
     }
 
     let max_len = largura_coluna_documento(&grupos);
-
     println!(
         "  {:<6} | {:<max_len$} | {:>10} | {:>10} | {:>9} | {:>9}",
         "Modelo", "Documento", "EFD", "Docs", "Faltantes", "Cobertura"
@@ -133,10 +128,10 @@ pub fn imprimir_chaves_nao_encontradas(
 
     for (codigo, chaves) in &grupos {
         let total = chaves.len();
-        let faltantes: Vec<&str> = chaves
+        let faltantes: Vec<Chave> = chaves
             .iter()
             .copied()
-            .filter(|chave| !keys_doc.contains(*chave))
+            .filter(|chave| !keys_doc.contains(chave))
             .collect();
         let encontradas = total - faltantes.len();
         let cobertura = if faltantes.is_empty() {
@@ -158,7 +153,7 @@ pub fn imprimir_chaves_nao_encontradas(
             cobertura,
         );
 
-        nao_encontradas.extend(faltantes.into_iter().map(String::from));
+        nao_encontradas.extend(faltantes);
     }
 
     let faltantes_diretas = nao_encontradas
@@ -167,7 +162,7 @@ pub fn imprimir_chaves_nao_encontradas(
         .count();
 
     println!(
-        "\n  Total NÃO encontradas: {} ({} direta(s) da EFD, {} correlacionada(s) por CT-e)\n",
+        "\nTotal NÃO encontradas: {} ({} direta(s) da EFD, {} correlacionada(s) por CT-e)\n",
         fmt_milhares(nao_encontradas.len()),
         fmt_milhares(faltantes_diretas),
         fmt_milhares(nao_encontradas.len() - faltantes_diretas),
@@ -178,10 +173,10 @@ pub fn imprimir_chaves_nao_encontradas(
 
 /// Exporta chaves de acesso não encontradas para arquivos de texto, um conjunto por modelo
 /// de documento fiscal, com no máximo `MAX_LINHAS` chaves ordenadas por arquivo.
-pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -> SpedResult<()> {
+pub fn exportar_chaves_faltantes(chaves: &HashSet<Chave>, target_base: &Path) -> SpedResult<()> {
     const MAX_LINHAS: usize = 900;
-
     let seta = concat!("-", "--", ">");
+
     for (modelo, mut grupo) in agrupar_por_modelo(chaves) {
         grupo.sort_unstable();
         let doc_nome = get_modelo_documentos_fiscais(modelo);
@@ -193,7 +188,6 @@ pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -
                 doc_nome,
                 i * MAX_LINHAS
             );
-
             println!("  {seta} Arquivo de chaves faltantes: <{file_path}>");
 
             let mut writer = BufWriter::new(File::create(&file_path)?);
@@ -208,14 +202,11 @@ pub fn exportar_chaves_faltantes(chaves: &HashSet<String>, target_base: &Path) -
 }
 
 /// Valida, remove do conjunto e salva chaves inválidas em streaming para o disco.
-pub fn sanear_chaves_invalidas(keys_doc: &mut HashSet<String>) -> SpedResult<()> {
+pub fn sanear_chaves_invalidas(keys_doc: &mut HashSet<Chave>) -> SpedResult<()> {
     sanear_chaves_invalidas_em_dir(keys_doc, Path::new("."))
 }
 
-pub fn sanear_chaves_invalidas_em_dir(
-    keys_doc: &mut HashSet<String>,
-    dir: &Path,
-) -> SpedResult<()> {
+pub fn sanear_chaves_invalidas_em_dir(keys_doc: &mut HashSet<Chave>, dir: &Path) -> SpedResult<()> {
     let path_nfe = dir.join("chaves_invalidas-nfe.txt");
     let path_cte = dir.join("chaves_invalidas-cte.txt");
 
@@ -227,11 +218,8 @@ pub fn sanear_chaves_invalidas_em_dir(
     let mut first_io_error: Option<std::io::Error> = None;
 
     keys_doc.retain(|chave| {
-        let Some(modelo) = modelo_da_chave(chave) else {
-            return true;
-        };
-
-        if (modelo == "55" || modelo == "57") && validar_chave_acesso(chave).is_err() {
+        let modelo = chave.modelo();
+        if (modelo == "55" || modelo == "57") && !chave.dv_valido() {
             let res = if modelo == "55" {
                 count_nfe += 1;
                 writeln!(w_nfe, "{chave}")

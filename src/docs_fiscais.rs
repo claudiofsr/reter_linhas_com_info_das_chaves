@@ -13,11 +13,10 @@ use std::{
 };
 
 use crate::{
-    ARQUIVO_CTES, COLUNAS_DOC, Config, MapaChaves, SpedError, SpedResult, TipoDeArquivo,
+    ARQUIVO_CTES, COLUNAS_DOC, Chave, Config, MapaChaves, SpedError, SpedResult, TipoDeArquivo,
     buscar_coluna, fmt_milhares,
     utils::{
-        abrir_bufreader, build_csv_reader, chave_valida_modelo, contem_chave_no_filtro,
-        extrair_chave_44, extrair_chave_44_em_buf, imprimir_cabecalho_verbose,
+        abrir_bufreader, build_csv_reader, contem_chave_no_filtro, imprimir_cabecalho_verbose,
         validar_cabecalho_basico, visitar_chaves_44,
     },
 };
@@ -31,7 +30,7 @@ pub struct CsvArquivoStats {
 
 #[derive(Debug, Default)]
 pub struct DocsResumo {
-    pub chaves_encontradas: HashSet<String>,
+    pub chaves_encontradas: HashSet<Chave>,
     pub arquivos: Vec<CsvArquivoStats>,
     pub total_itens_lidos: usize,
     pub total_linhas_retidas: usize,
@@ -53,13 +52,9 @@ pub struct Correlacoes {
     pub cte_cte: MapaChaves,
 }
 
-/// Insere a aresta `de -> para`, alocando a chave de origem somente quando ela é nova.
-fn inserir_aresta(mapa: &mut MapaChaves, de: &str, para: &str) {
-    if let Some(destinos) = mapa.get_mut(de) {
-        destinos.insert(para.to_string());
-    } else {
-        mapa.insert(de.to_string(), HashSet::from([para.to_string()]));
-    }
+/// Insere a aresta `de -> para`. `Chave` é `Copy`: nenhuma alocação de chave.
+fn inserir_aresta(mapa: &mut MapaChaves, de: Chave, para: Chave) {
+    mapa.entry(de).or_default().insert(para);
 }
 
 /// Posição das colunas 1 (chave própria) e 2 (chaves correlacionadas) no cabeçalho validado.
@@ -75,38 +70,48 @@ fn indices_chaves(headers: &csv::StringRecord, path: &Path) -> SpedResult<(usize
             }
         })
     };
+
     Ok((achar("chave44_digitos")?, achar("chave_de_acesso")?))
 }
 
 /// Linha de CT-e: cada chave da coluna 2 é correlacionada à chave (modelo 57) da coluna 1.
 /// Retorna quantas chaves foram ignoradas (modelo diferente de 55/57 ou DV inválido).
 fn registrar_correlacoes(col1: &str, col2: &str, correlacoes: &mut Correlacoes) -> usize {
-    let Some(cte) = extrair_chave_44(col1) else {
+    let Some(cte) = Chave::new(col1) else {
         return 0;
     };
-    if !chave_valida_modelo(&cte, "57") {
+
+    if !cte.valida_modelo("57") {
         return 1;
     }
 
     let mut ignoradas = 0;
+
     visitar_chaves_44(col2, |chave| {
-        if chave_valida_modelo(chave, "57") {
+        let Some(chave) = Chave::from_digits(chave) else {
+            return ControlFlow::Continue(());
+        };
+
+        if chave.valida_modelo("57") {
             if chave != cte {
-                inserir_aresta(&mut correlacoes.cte_cte, &cte, chave);
-                inserir_aresta(&mut correlacoes.cte_cte, chave, &cte);
+                inserir_aresta(&mut correlacoes.cte_cte, cte, chave);
+                inserir_aresta(&mut correlacoes.cte_cte, chave, cte);
             }
-        } else if chave_valida_modelo(chave, "55") {
-            inserir_aresta(&mut correlacoes.cte_nfes, &cte, chave);
+        } else if chave.valida_modelo("55") {
+            inserir_aresta(&mut correlacoes.cte_nfes, cte, chave);
         } else {
             ignoradas += 1;
         }
+
         ControlFlow::Continue(())
     });
+
     ignoradas
 }
 
 fn imprimir_resumo_correlacoes(path: &Path, correlacoes: &Correlacoes, ignoradas: usize) {
     let total = |mapa: &MapaChaves| fmt_milhares(mapa.values().map(HashSet::len).sum());
+
     println!(
         "  <{}>: {} CT-es -> {} NF-es | {} CT-es -> {} CT-es correlacionados",
         path.display(),
@@ -115,6 +120,7 @@ fn imprimir_resumo_correlacoes(path: &Path, correlacoes: &Correlacoes, ignoradas
         fmt_milhares(correlacoes.cte_cte.len()),
         total(&correlacoes.cte_cte),
     );
+
     if ignoradas > 0 {
         println!(
             "  ⚠ Ignorada(s) {} chave(s) fora do modelo 55/57 ou com DV inválido em <{}>.",
@@ -127,6 +133,7 @@ fn imprimir_resumo_correlacoes(path: &Path, correlacoes: &Correlacoes, ignoradas
 /// Lê o CSV de CT-es (se existir) e constrói as correlações das colunas 1 e 2.
 pub fn carregar_correlacoes(config: &Config) -> SpedResult<Correlacoes> {
     let mut correlacoes = Correlacoes::default();
+
     let Some(path) = config.arquivo_ctes() else {
         println!("  Sem {ARQUIVO_CTES}: nenhuma correlação CT-e carregada.");
         return Ok(correlacoes);
@@ -168,8 +175,8 @@ pub fn validar_colunas_csv(headers: &csv::StringRecord, path: &Path) -> SpedResu
     }
 
     let vistas = validar_cabecalho_basico(headers, path)?;
-
     let esperadas_set: HashSet<&str> = COLUNAS_DOC.iter().map(|&(_, nome)| nome).collect();
+
     let ausentes: Vec<&str> = COLUNAS_DOC
         .iter()
         .map(|&(_, nome)| nome)
@@ -223,13 +230,13 @@ impl Drop for TempFilesCleanup<'_> {
 /// Processamento paralelo dos CSVs de Documentos Fiscais.
 pub fn processar_arquivos_csv(
     config: &Config,
-    keys_efd: &HashSet<String>,
+    keys_efd: &HashSet<Chave>,
 ) -> SpedResult<DocsResumo> {
     let results = config
         .arquivos_csv
         .par_iter()
         .map(|path| process_single_csv(path.to_path_buf(), config, keys_efd))
-        .collect::<SpedResult<Vec<(HashSet<String>, CsvArquivoStats)>>>();
+        .collect::<SpedResult<Vec<(HashSet<Chave>, CsvArquivoStats)>>>();
 
     let results = match results {
         Ok(res) => res,
@@ -263,6 +270,7 @@ pub fn processar_arquivos_csv(
             fmt_milhares(arq.linhas_retidas),
         );
     }
+
     println!(
         "  {:<max_nome$} : {:>9} itens lidos -> {:>9} retidos\n",
         "Total",
@@ -276,13 +284,13 @@ pub fn processar_arquivos_csv(
 fn process_single_csv(
     path: PathBuf,
     config: &Config,
-    filter: &HashSet<String>,
-) -> SpedResult<(HashSet<String>, CsvArquivoStats)> {
+    filter: &HashSet<Chave>,
+) -> SpedResult<(HashSet<Chave>, CsvArquivoStats)> {
     let delimiter = b';';
     let mut rdr = build_csv_reader(&path, delimiter)?;
     let headers = rdr.headers()?.clone();
-
     validar_colunas_csv(&headers, &path)?;
+
     if config.verbose {
         imprimir_cabecalho_verbose(&headers, TipoDeArquivo::DocFiscais, &path);
     }
@@ -304,7 +312,6 @@ fn process_single_csv(
 
     let mut record = csv::StringRecord::new();
     let mut found_in_file = HashSet::new();
-    let mut key_buf = [0u8; 44];
     let mut count = 0usize;
     let mut linhas_retidas = 0usize;
 
@@ -316,25 +323,24 @@ fn process_single_csv(
 
         let match_col1 = record
             .get(col1_idx)
-            .and_then(|s| extrair_chave_44_em_buf(s, &mut key_buf))
-            .filter(|&k| filter.contains(k));
-
+            .and_then(Chave::new)
+            .filter(|chave| filter.contains(chave));
         let match_col2 = record
             .get(col2_idx)
             .is_some_and(|s| contem_chave_no_filtro(s, filter));
 
         if match_col1.is_some() || match_col2 {
             linhas_retidas += 1;
-            if let Some(k1) = match_col1
-                && !found_in_file.contains(k1)
-            {
-                found_in_file.insert(k1.to_string());
+            if let Some(k1) = match_col1 {
+                found_in_file.insert(k1);
             }
+            // Campos originais preservados: a higienização é responsabilidade do read-xml.
             wtr.write_byte_record(record.as_byte_record())?;
         }
     }
 
     wtr.flush()?;
+
     Ok((
         found_in_file,
         CsvArquivoStats {
@@ -352,6 +358,7 @@ pub fn mesclar_arquivos_temporarios(config: &Config) -> SpedResult<MergeResumo> 
         .write(true)
         .create_new(true)
         .open(&config.target)?;
+
     let mut wtr = csv::WriterBuilder::new()
         .delimiter(b';')
         .has_headers(false)
